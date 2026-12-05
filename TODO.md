@@ -1,5 +1,6 @@
 # TODO
 
+- Add a text-free, whirlpool-like spinning water object that can spin rings; decide whether it should be an ambient effect across levels or a dedicated level mechanic.
 - Play-test and tune the physics constants in `ChamberWorld` companion (jet strength/width, drag, catch tolerance, tumbling) on a real device.
 - Sound effects (pump squish, ring click on peg, win jingle).
 - Tier mode: playtest whether later levels (20+ rings) are too crowded in the chamber.
@@ -27,3 +28,5 @@
 - Android 16+ large screens (sw ≥ 600 dp, targetSdk 36) ignore `screenOrientation="portrait"`, so the app can run in landscape there, where the height-limited chamber is small. Not checked on such a device; decide whether to add a landscape layout or opt out. Gravity stays correct there: tilt uses the actual display rotation and never points up the screen.
 
 - Play-test the win animation on a device: dry-chamber colours per theme (`DRY_CHAMBER_DARKEN`), fish exit timing (`FISH_EXIT_SPEED`) and whether 3 seconds feels right on repeated wins (there is no tap-to-skip).
+
+- Play-test the levels 1–5 coral on a device: size and look against the garden scenery, how high a tap lifts it, sinking speed (about 7–10 s back to the floor), and whether it should also nudge rings or appear in later chapters.

@@ -72,13 +72,13 @@ class TiersAndScoresTest {
         assertEquals((0..4).toSet(), layouts.last().jets.filterNot { it.fromTop }.map { it.slot }.toSet())
         assertTrue(layouts[0].jets.single().big)
         assertEquals(listOf(false, false) + List(13) { true }, layouts.map { l -> l.jets.any { it.fromTop } })
-        assertEquals(listOf(0, 0, 0, 0, 0, 1, 1, 3, 3, 3, 0, 1, 1, 2, 2), layouts.map { it.obstacles.size })
+        assertEquals(listOf(0, 0, 0, 0, 0, 1, 3, 1, 3, 0, 0, 1, 1, 2, 2), layouts.map { it.obstacles.size })
         // Chapter 3 is weightless; 12 keeps normal orientation, 13–15 are upside down.
         assertEquals((11..15).toList(), (1..15).filter { layouts[it - 1].weightless })
         assertEquals((13..15).toList(), (1..15).filter { layouts[it - 1].upsideDown })
         val n = Current.None
         assertEquals(
-            listOf(n, n, n, n, n, n, Current.Right, n, Current.Right, Current.Shear, n, n, n, n, n),
+            listOf(n, n, n, n, n, n, n, Current.Right, Current.Right, Current.Shear, n, n, n, n, n),
             layouts.map { it.current },
         )
         assertEquals((12..15).toList(), (1..15).filter { layouts[it - 1].attractingObstacles })

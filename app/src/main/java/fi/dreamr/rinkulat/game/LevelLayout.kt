@@ -37,6 +37,9 @@ data class Obstacle(val x: Float, val y: Float, val radius: Float)
 /** One mouth of a wormhole pair: a free ring whose center enters it comes out of the other mouth. */
 data class Wormhole(val x: Float, val y: Float, val radius: Float)
 
+/** A local rotating liquid current. Clockwise follows the split streams on level 10. */
+data class Vortex(val x: Float, val y: Float, val radius: Float, val clockwise: Boolean = true)
+
 enum class PegMotion { Still, Rotate, Slide, Combined, Spin }
 
 enum class Current { None, Right, Left, Shear }
@@ -59,9 +62,12 @@ data class LevelLayout(
     val attractingObstacles: Boolean = false,
     /** Connected wormhole mouths; a ring entering either one leaves through the other. */
     val wormholes: Pair<Wormhole, Wormhole>? = null,
+    val vortex: Vortex? = null,
     val pegMotion: PegMotion = PegMotion.Still,
     /** Pegs rise and fall in opposite phases while rotating. */
     val verticalPegMotion: Boolean = false,
+    /** Index into [jets] of the bottom nozzle a loose-able coral piece sits on, or null for none. */
+    val coralJet: Int? = null,
 ) {
     companion object {
         const val SLOTS_PER_STRIP = 5
@@ -133,21 +139,22 @@ data class LevelLayout(
          */
         val LEVELS: List<LevelLayout> = listOf(
             // Chapter 1: building up the jets.
-            LevelLayout(number = 1, title = "Classic", jets = listOf(bottomJet)),
-            LevelLayout(number = 2, title = "Three jets", jets = threeBottomJets),
-            LevelLayout(number = 3, title = "A jet from above", jets = withTopCenterJet),
-            LevelLayout(number = 4, title = "Corner jets", jets = withCornerJets),
-            LevelLayout(number = 5, title = "Full set", jets = allJets),
+            // Coral sits on a bottom nozzle: 0 = center, 1 = left quarter, 2 = right quarter.
+            LevelLayout(number = 1, title = "Classic", jets = listOf(bottomJet), coralJet = 0),
+            LevelLayout(number = 2, title = "Three jets", jets = threeBottomJets, coralJet = 1),
+            LevelLayout(number = 3, title = "A jet from above", jets = withTopCenterJet, coralJet = 2),
+            LevelLayout(number = 4, title = "Corner jets", jets = withCornerJets, coralJet = 0),
+            LevelLayout(number = 5, title = "Full set", jets = allJets, coralJet = 1),
             // Chapter 2: obstacles and currents.
             LevelLayout(number = 6, title = "Watch the obstacle", jets = allJets, obstacles = oneObstacle(false)),
             LevelLayout(
-                number = 7,
+                number = 8,
                 title = "Current to the right",
                 jets = allJets,
                 obstacles = oneObstacle(false),
                 current = Current.Right,
             ),
-            LevelLayout(number = 8, title = "Three obstacles", jets = allJets, obstacles = threeObstacles(false)),
+            LevelLayout(number = 7, title = "Three obstacles", jets = allJets, obstacles = threeObstacles(false)),
             LevelLayout(
                 number = 9,
                 title = "Obstacles in the current",
@@ -157,10 +164,10 @@ data class LevelLayout(
             ),
             LevelLayout(
                 number = 10,
-                title = "Split currents",
+                title = "Split vortex",
                 jets = allJets,
-                obstacles = threeObstacles(false),
                 current = Current.Shear,
+                vortex = Vortex(WIDTH / 2f, HEIGHT * 0.35f, 0.22f),
             ),
             // Chapter 3: weightless throughout; attracting obstacles from 12, upside down from 13.
             LevelLayout(number = 11, title = "Weightless", jets = allJets, weightless = true),

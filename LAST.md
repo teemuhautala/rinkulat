@@ -1,5 +1,113 @@
 # Last session
 
+**Date:** 18.11.2026
+
+**What changed:**
+Loose coral now bounces off stick shafts, tips and their rounded support blocks using its own circular collision radius and the existing bounce strength. It stays outside ring-catching and stacking logic. Collisions also run during the win drain, and use the peg frame for shape and surface velocity.
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` — passes. New tests cover shaft sides, tips, support sides, bottoms and rounded corners across levels 1–5, both in water and during draining, plus recovery from an overlapping support.
+- `~/bin/build_apk.sh` — generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Device play-test coral bounce and the revised attachment/weight tuning.
+
+Previous session:
+
+**Date:** 18.11.2026
+
+**What changed:**
+Tuned the coral on levels 1–5: its own jet must reach 85% strength (about 0.23 seconds from rest) before it breaks loose. Short taps leave it attached. Loose coral now has a 1.2 gravity multiplier and drag of 2, making it less responsive to streams and faster sinking than rings (still-water terminal speed about 0.66 world units/s).
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` — passes, including coral short-tap/pressure decay, detachment/settling and relative sinking/stream response tests.
+- `~/bin/build_apk.sh` — generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Device play-test the revised coral attachment and weight.
+
+Previous session:
+
+**Date:** 18.11.2026
+
+**What changed:**
+Added a small decorative coral to levels 1–5. It sits on one bottom nozzle: center on levels 1 and 4, left quarter on 2 and 5, right quarter on 3. Pressing that nozzle's button breaks it loose. It then rides the water flow, tumbles in the streams, sinks slowly, and settles upright on the floor where it lands. Rings pass through it. During the win drain it drops through the dry part of the chamber, and restarting puts it back on its nozzle.
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` — passes, with 2 new coral tests in `ChamberWorldTest`.
+- A temporary probe on level 1, since removed: a 0.2 s tap lifted the coral about two thirds of the chamber height, longer holds carried it to the top, and it settled upright 7–10 s after release.
+- `~/bin/build_apk.sh` — generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Not seen on a device yet: size, colour and tuning need a play-test.
+
+Previous session:
+
+**Date:** 17.11.2026
+
+**What changed:**
+Moved the level 10 vortex up another 10% of chamber height, from 45% to 35% of the chamber height.
+
+**Verification performed:**
+- `/home/dreamr/bin/build_apk.sh` — successful; generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- None known.
+
+Previous session:
+
+**Date:** 16.11.2026
+
+**What changed:**
+Reduced level 10's vortex radius from 0.28 to 0.22 world units and moved its center from the chamber midpoint to 45% of chamber height.
+
+**Verification performed:**
+- `/home/dreamr/bin/build_apk.sh` — successful; generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Device play-test the revised vortex size and position.
+
+Previous session:
+
+**Date:** 16.11.2026
+
+**What changed:**
+Removed level 10's three obstacles and added a local clockwise vortex at the center, alongside the existing split current. Rings passing near it pick up tangential liquid flow, and an animated swirl shows its position and direction. Updated the level table and layout regression expectation.
+
+**Verification performed:**
+- `/home/dreamr/bin/build_apk.sh` — successful; generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Tune the vortex strength and radius with device play-testing.
+
+Previous session:
+
+**Date:** 16.11.2026
+
+**What changed:**
+Swapped the map placements for levels 7 and 8: level 7 now has three obstacles, and level 8 has one obstacle with a rightward current. Saved scores and progress remain attached to level numbers.
+
+**Verification performed:**
+- `/home/dreamr/bin/build_apk.sh` — successful; generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- None known.
+
+Previous session:
+
+**Date:** 16.11.2026
+
+**What changed:**
+Long-pressing an enabled level tile opens the score list for that mode. Free-play selects the tile's level; Challenge opens its Challenge scores. A normal tap still starts the level. Locked tiles remain disabled outside debug builds.
+
+**Verification performed:**
+- `/home/dreamr/bin/build_apk.sh` — successful; generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- None known.
+
+Previous session:
+
 **Date:** 08.11.2026
 
 **What changed:**

@@ -289,6 +289,20 @@ class ChamberWorld(
 
     class Particle(var x: Float, var y: Float, val size: Float, val isBubble: Boolean)
 
+    /**
+     * A small coral piece resting on the bottom nozzle [jet]. Building pressure in that jet breaks it loose;
+     * the liquid then carries it as it sinks back to the floor. Decoration only: rings pass through it.
+     */
+    class Coral(val jet: Int, var x: Float, var y: Float) {
+        var vx = 0f
+        var vy = 0f
+
+        /** Rotation in radians; 0 = standing upright on a normal floor. */
+        var angle = 0f
+        var spin = 0f
+        var loose = false
+    }
+
     var layout: LevelLayout = LevelLayout.CLASSIC
         private set
 
@@ -309,6 +323,9 @@ class ChamberWorld(
 
     /** Per-jet strength in [0, 1]; ramps up while its button is held and lingers after release. */
     var jetStrengths = FloatArray(layout.jets.size)
+        private set
+
+    var coral: Coral? = createCoral()
         private set
 
     /** Strongest jet right now, for turbulence and visuals. */
@@ -407,14 +424,6 @@ class ChamberWorld(
             jet = max(jet, jetStrengths[i])
         }
 
-        if (drainStarted) {
-            // No ring physics: movePegs already carries the locked rings with any moving peg.
-            drainProgress = min(1f, drainProgress + dt / DRAIN_SECONDS)
-            stepParticles(dt, gravityX, gravityY * if (layout.upsideDown) -1f else 1f)
-            stepFishExit(dt)
-            return
-        }
-
         // Weightless levels keep a faint pull so tilting still steers rings and caught rings still settle.
         val g = EFFECTIVE_GRAVITY * if (layout.weightless) WEIGHTLESS_GRAVITY else 1f
         // Shaking the phone moves the case; rings lag behind, i.e. are pushed opposite to the motion.
@@ -422,6 +431,22 @@ class ChamberWorld(
         val shake = EFFECTIVE_GRAVITY * SHAKE_RESPONSE * shakeMultiplier
         val gx = gravityX * g - shakeX * shake
         val gy = gravityY * g * (if (layout.upsideDown) -1f else 1f) - shakeY * shake
+
+        if (drainStarted) {
+            // No ring physics: movePegs already carries the locked rings with any moving peg.
+            drainProgress = min(1f, drainProgress + dt / DRAIN_SECONDS)
+            stepParticles(dt, gravityX, gravityY * if (layout.upsideDown) -1f else 1f)
+            stepFishExit(dt)
+            stepCoral(dt, gx, gy)
+            return
+        }
+
+        coral?.let {
+            if (!it.loose && pressedJets and (1 shl it.jet) != 0 &&
+                jetStrengths[it.jet] >= CORAL_BREAK_STRENGTH
+            ) it.loose = true
+        }
+        stepCoral(dt, gx, gy)
 
         for (ring in rings) {
             if (ring.isCaught) stepCaught(ring, dt, gx, gy) else stepFree(ring, dt, gx, gy)
@@ -472,12 +497,31 @@ class ChamberWorld(
             vy += -j.dirY * strength * power * RETURN_SPEED * wallReturn
         }
 
-        vx += when (layout.current) {
-            Current.None -> 0f
-            Current.Right -> CURRENT_SPEED
-            Current.Left -> -CURRENT_SPEED
-            // Upper half flows right, lower half left, blended across the middle.
-            Current.Shear -> CURRENT_SPEED * tanh((HEIGHT / 2f - y) / 0.05f)
+        if (layout.current != Current.None) {
+            // The current skips the strip just above the floor, so it doesn't sweep the rings into a corner.
+            val heightAboveFloor = if (layout.upsideDown) y / HEIGHT else 1f - y / HEIGHT
+            val floorFade = ((heightAboveFloor - CURRENT_FLOOR_START) / CURRENT_FLOOR_BLEND).coerceIn(0f, 1f)
+            vx += floorFade * when (layout.current) {
+                Current.None -> 0f
+                Current.Right -> CURRENT_SPEED
+                Current.Left -> -CURRENT_SPEED
+                // Upper half flows right, lower half left, blended across the middle.
+                Current.Shear -> CURRENT_SPEED * tanh((HEIGHT / 2f - y) / 0.05f)
+            }
+        }
+
+        layout.vortex?.let { vortex ->
+            val dx = x - vortex.x
+            val dy = y - vortex.y
+            val distance = sqrt(dx * dx + dy * dy)
+            if (distance > 1e-4f) {
+                val normalizedDistance = distance / vortex.radius
+                val influence = normalizedDistance * exp(-normalizedDistance * normalizedDistance)
+                val direction = if (vortex.clockwise) 1f else -1f
+                val swirlSpeed = VORTEX_SPEED * influence * direction
+                vx += -dy / distance * swirlSpeed
+                vy += dx / distance * swirlSpeed
+            }
         }
 
         // Gentle swirling turbulence, stronger while a jet runs.
@@ -497,6 +541,7 @@ class ChamberWorld(
         pegs = createPegs()
         rings = createRings(ringCount)
         jetStrengths = FloatArray(layout.jets.size)
+        coral = createCoral()
         jet = 0f
         elapsed = 0f
         started = false
@@ -933,6 +978,130 @@ class ChamberWorld(
         }
     }
 
+    private fun createCoral(): Coral? = layout.coralJet?.let { i ->
+        val nozzle = layout.jets[i]
+        Coral(i, nozzle.x, if (layout.upsideDown) CORAL_RADIUS else HEIGHT - CORAL_RADIUS).apply {
+            if (layout.upsideDown) angle = PI.toFloat()
+        }
+    }
+
+    /** A loose coral is heavier than a ring in the liquid; it drops freely where the water has drained. */
+    private fun stepCoral(dt: Float, gx: Float, gy: Float) {
+        val c = coral ?: return
+        if (!c.loose) return
+        val inWater = if (layout.upsideDown) c.y < waterSurfaceY else c.y > waterSurfaceY
+        if (inWater) {
+            if (drainStarted) {
+                flow[0] = 0f
+                flow[1] = 0f
+            } else {
+                flowAt(c.x, c.y, flow)
+                // Shear across the piece turns it over, like the rings' tumbling.
+                flowAt(c.x + 0.02f, c.y, flowSide)
+                c.spin += CORAL_SHEAR_SPIN * (flowSide[1] - flow[1]) / 0.02f * dt
+            }
+            c.vx += (CORAL_DRAG * (flow[0] - c.vx) + gx * CORAL_WEIGHT) * dt
+            c.vy += (CORAL_DRAG * (flow[1] - c.vy) + gy * CORAL_WEIGHT) * dt
+        } else {
+            c.vx += gx * dt
+            c.vy += gy * dt
+        }
+        c.spin *= exp(-ANGULAR_DAMPING * dt)
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        for (peg in pegs) collideCoralWithPeg(c, peg)
+
+        val r = CORAL_RADIUS
+        if (c.x < r) {
+            c.x = r
+            if (c.vx < 0f) c.vx = -c.vx * RESTITUTION
+        } else if (c.x > WIDTH - r) {
+            c.x = WIDTH - r
+            if (c.vx > 0f) c.vx = -c.vx * RESTITUTION
+        }
+        val onFloor = if (layout.upsideDown) c.y <= r else c.y >= HEIGHT - r
+        if (c.y < r) {
+            c.y = r
+            if (c.vy < 0f) c.vy = -c.vy * RESTITUTION
+        } else if (c.y > HEIGHT - r) {
+            c.y = HEIGHT - r
+            if (c.vy > 0f) c.vy = -c.vy * RESTITUTION
+        }
+        if (onFloor) {
+            // Resting on the floor it slides to a stop and tips back onto its base.
+            c.vx *= FLOOR_FRICTION
+            val upright = if (layout.upsideDown) PI.toFloat() else 0f
+            c.spin -= CORAL_RIGHTING * sin(c.angle - upright) * dt
+            c.spin *= exp(-CORAL_FLOOR_DAMPING * dt)
+        }
+        c.angle = wrapAngle(c.angle + c.spin * dt)
+    }
+
+    /** Solid contacts only: coral never enters the ring-catching or stacking logic. */
+    private fun collideCoralWithPeg(coral: Coral, peg: Peg) {
+        val c = cos(peg.angle)
+        val s = sin(peg.angle)
+        val dx = coral.x - peg.x
+        val dy = coral.y - peg.baseY
+        val vx = coral.vx - peg.velocityX + peg.angularVelocity * dy
+        val vy = coral.vy - peg.velocityY - peg.angularVelocity * dx
+        coral.x = c * dx + s * dy
+        coral.y = -s * dx + c * dy
+        coral.vx = c * vx + s * vy
+        coral.vy = -s * vx + c * vy
+
+        val shaftCenter = (peg.tipY - peg.baseY) / 2f
+        pushCoralOut(coral, 0f, shaftCenter, 0f, abs(shaftCenter), PEG_RADIUS)
+        pushCoralOut(
+            coral, 0f, peg.sink * MOUNT_HEIGHT / 2f,
+            MOUNT_HALF_WIDTH - MOUNT_CORNER, MOUNT_HEIGHT / 2f - MOUNT_CORNER, MOUNT_CORNER,
+        )
+
+        val worldX = c * coral.x - s * coral.y
+        val worldY = s * coral.x + c * coral.y
+        val localVx = coral.vx
+        coral.vx = c * localVx - s * coral.vy + peg.velocityX - peg.angularVelocity * worldY
+        coral.vy = s * localVx + c * coral.vy + peg.velocityY + peg.angularVelocity * worldX
+        coral.x = peg.x + worldX
+        coral.y = peg.baseY + worldY
+    }
+
+    /** Bounce a circular coral off a rounded rectangle (a capsule when one half-extent is zero). */
+    private fun pushCoralOut(coral: Coral, cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, radius: Float) {
+        val dx = coral.x - cx
+        val dy = coral.y - cy
+        val nearestX = dx.coerceIn(-halfWidth, halfWidth)
+        val nearestY = dy.coerceIn(-halfHeight, halfHeight)
+        val outsideX = dx - nearestX
+        val outsideY = dy - nearestY
+        val distance = sqrt(outsideX * outsideX + outsideY * outsideY)
+        val clearance = radius + CORAL_RADIUS
+        if (distance >= clearance) return
+        val nx: Float
+        val ny: Float
+        val penetration: Float
+        if (distance > 1e-5f) {
+            nx = outsideX / distance
+            ny = outsideY / distance
+            penetration = clearance - distance
+        } else {
+            // A center inside the core leaves through its nearest face, including exact shaft overlaps.
+            val gapX = halfWidth - abs(dx)
+            val gapY = halfHeight - abs(dy)
+            val sideways = gapX <= gapY
+            nx = if (sideways) (if (dx < 0f) -1f else 1f) else 0f
+            ny = if (sideways) 0f else (if (dy < 0f) -1f else 1f)
+            penetration = clearance + if (sideways) gapX else gapY
+        }
+        coral.x += nx * penetration
+        coral.y += ny * penetration
+        val vn = coral.vx * nx + coral.vy * ny
+        if (vn < 0f) {
+            coral.vx -= (1f + RESTITUTION) * vn * nx
+            coral.vy -= (1f + RESTITUTION) * vn * ny
+        }
+    }
+
     private fun stepParticles(dt: Float, gravityX: Float, gravityY: Float) {
         for (p in particles) {
             flowAt(p.x, p.y, flow)
@@ -1014,6 +1183,16 @@ class ChamberWorld(
         const val MOUNT_CORNER = PEG_RADIUS * 2f
         const val PARTICLE_COUNT = 60
         const val BUBBLE_RISE_SPEED = 0.08f
+        const val CORAL_RADIUS = 0.035f
+
+        // Require about 0.23 s of pressure from rest before the coral breaks off its nozzle.
+        const val CORAL_BREAK_STRENGTH = 0.85f
+        // Heavier than rings, with weaker flow coupling and a still-water terminal speed of ~0.66.
+        const val CORAL_WEIGHT = 1.2f
+        const val CORAL_DRAG = 2f
+        const val CORAL_SHEAR_SPIN = 0.3f
+        const val CORAL_RIGHTING = 25f
+        const val CORAL_FLOOR_DAMPING = 8f
 
         /** Pressed-jets mask with every jet held. */
         const val ALL_JETS = -1
@@ -1035,6 +1214,15 @@ class ChamberWorld(
         const val RETURN_SPEED = 0.7f
         const val TURBULENCE = 0.12f
         const val CURRENT_SPEED = 0.15f
+
+        /** Peak tangential liquid speed near a level vortex (world units/s). */
+        const val VORTEX_SPEED = 0.8f
+
+        /** No current below this fraction of the chamber height above the floor... */
+        const val CURRENT_FLOOR_START = 0.08f
+
+        /** ...then it ramps to full strength over this fraction, centred on about 10 %. */
+        const val CURRENT_FLOOR_BLEND = 0.04f
 
         // Tuning: rings.
         const val EFFECTIVE_GRAVITY = 1.1f

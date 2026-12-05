@@ -2,6 +2,16 @@
 
 Format: `- (dd.mm.yyyy) [AREA] <short change summary> (files: filename1, filename2)`
 
+- (18.11.2026) [GAME/LEVELS] Add a decorative coral piece on a bottom nozzle in levels 1–5 that its jet breaks loose; it rides the flow, sinks and settles upright on the floor; add tests (files: LevelLayout.kt, ChamberWorld.kt, RinkulatScreen.kt, ChamberWorldTest.kt, README.md, TODO.md, LAST.md)
+
+- (17.11.2026) [LEVELS] Raise the level 10 vortex another 10% of chamber height (files: LevelLayout.kt, LAST.md)
+
+- (16.11.2026) [LEVELS] Shrink the level 10 vortex and move its center slightly upward (files: LevelLayout.kt, LAST.md)
+
+- (16.11.2026) [LEVELS/GAME] Remove level 10's obstacles and add a localized clockwise vortex alongside the split current; render the animated swirl (files: LevelLayout.kt, ChamberWorld.kt, RinkulatScreen.kt, TiersAndScoresTest.kt, README.md, LAST.md)
+
+- (16.11.2026) [LEVELS] Swap the level 7 and 8 map placements, moving the three-obstacle layout to 7 and obstacle plus right current to 8 (files: LevelLayout.kt, TiersAndScoresTest.kt, README.md, LAST.md)
+
 - (11.10.2026) [PROJECT] Scaffold Compose Android project fi.dreamr.rinkulat with portrait-only activity and vector launcher icon (files: settings.gradle.kts, build.gradle.kts, gradle/libs.versions.toml, app/build.gradle.kts, AndroidManifest.xml, project.properties)
 - (11.10.2026) [CORE] Add ring-in-liquid simulation: jet flow field, drag, tumbling, wall/ring/peg collisions, peg catching and stacking, timer and win detection (files: ChamberWorld.kt)
 - (11.10.2026) [UI] Add game screen with toy case, chamber canvas rendering, push button with haptics, HUD, reset and win overlay; tilt input via gravity sensor (files: RinkulatScreen.kt, GameViewModel.kt, TiltSensor.kt, Theme.kt, MainActivity.kt)
@@ -59,3 +69,7 @@ Format: `- (dd.mm.yyyy) [AREA] <short change summary> (files: filename1, filenam
 - (07.11.2026) [GAME/UI] Add a 3-second win animation: water drains toward the level's "down" before the result card, a fish already in the level leaves through its nearer side wall, rings stay locked on their pegs, and scores still save at the win; add regression tests (files: ChamberWorld.kt, GameViewModel.kt, RinkulatScreen.kt, GameOverlays.kt, ChamberWorldTest.kt, FishTest.kt, ChallengeProgressTest.kt, README.md, TODO.md, LAST.md)
 - (08.11.2026) [GAME/UI] Flip between portrait and reverse portrait when the device passes 10° beyond sideways, convert tilt by actual display rotation, and clamp gravity so it never points up the screen; add TiltSensor tests (files: TiltSensor.kt, TiltSensorTest.kt, README.md, TODO.md, LAST.md)
 - (08.11.2026) [UI] Move the HUD timer onto the Caught row so the level title line gets the full width up to the buttons and long titles no longer ellipsize (files: RinkulatScreen.kt)
+- (09.11.2026) [GAMEPLAY] Currents fade out in the bottom ~10 % of the chamber so rings aren't swept into a floor corner (files: ChamberWorld.kt, ChamberWorldTest.kt)
+- (16.11.2026) [UI] Long-press a level tile to open the matching mode's scores; Free play selects that level (files: GameOverlays.kt, GameViewModel.kt, RinkulatScreen.kt, LAST.md)
+- (18.11.2026) [GAME] Require jet pressure to build before coral detaches; make loose coral heavier than rings with weaker flow response and faster sinking; verify short taps, settling and relative ring motion (files: ChamberWorld.kt, ChamberWorldTest.kt, README.md, LAST.md)
+- (18.11.2026) [GAME] Make loose coral bounce off peg shafts, tips and rounded supports without catching, including during the win drain; add contact and overlap regression tests (files: ChamberWorld.kt, ChamberWorldTest.kt, README.md, LAST.md)

@@ -396,6 +396,24 @@ class ChamberWorldTest {
     }
 
     @Test
+    fun currentStopsJustAboveTheFloor() {
+        val withCurrent = ChamberWorld(ringCount = 1, random = Random(26))
+        withCurrent.reset(1, LevelLayout(0, "test", LevelLayout.CLASSIC.jets, current = Current.Right))
+        val still = ChamberWorld(ringCount = 1, random = Random(26))
+        still.reset(1, LevelLayout(0, "test", LevelLayout.CLASSIC.jets))
+        val a = FloatArray(2)
+        val b = FloatArray(2)
+        val nearFloor = ChamberWorld.HEIGHT * 0.95f
+        withCurrent.flowAt(0.5f, nearFloor, a)
+        still.flowAt(0.5f, nearFloor, b)
+        assertEquals(b[0], a[0], 1e-6f)
+        val higher = ChamberWorld.HEIGHT * 0.8f
+        withCurrent.flowAt(0.5f, higher, a)
+        still.flowAt(0.5f, higher, b)
+        assertEquals(ChamberWorld.CURRENT_SPEED, a[0] - b[0], 1e-6f)
+    }
+
+    @Test
     fun shearCurrentFlowsOppositeWaysTopAndBottom() {
         val world = ChamberWorld(ringCount = 1, random = Random(25))
         world.reset(1, Tiers.layoutFor(10))
@@ -603,4 +621,141 @@ class ChamberWorldTest {
         assertFalse(world.drainStarted)
         assertEquals(0f, world.drainProgress, 0f)
     }
+
+    @Test
+    fun coralSitsOnABottomNozzleOnlyInLevelsOneToFive() {
+        for (level in 1..Tiers.MAX_LEVEL) {
+            val layout = Tiers.layoutFor(level)
+            val world = ChamberWorld(0, Random(1)).apply { reset(0, layout) }
+            val coral = world.coral
+            if (level <= 5) {
+                assertTrue("level $level has coral", coral != null)
+                val nozzle = layout.jets[coral!!.jet]
+                assertEquals(ChamberWorld.HEIGHT, nozzle.y, 0f)
+                assertEquals(nozzle.x, coral.x, 0f)
+                assertFalse(coral.loose)
+            } else {
+                assertEquals("level $level has no coral", null, coral)
+            }
+        }
+    }
+
+    @Test
+    fun coralBreaksLooseOnlyFromItsOwnJetThenSettlesBackOnTheFloor() {
+        val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(2)) }
+        val coral = world.coral!!
+        val startX = coral.x
+        val startY = coral.y
+        val otherJet = 1 shl ((coral.jet + 1) % world.layout.jets.size)
+        repeat((1f / step).toInt()) { world.step(step, 0f, 1f, otherJet) }
+        assertFalse(coral.loose)
+        assertEquals(startX, coral.x, 0f)
+        assertEquals(startY, coral.y, 0f)
+
+        repeat((0.1f / step).toInt()) { world.step(step, 0f, 1f, 1 shl coral.jet) }
+        assertFalse("a short tap should not detach coral", coral.loose)
+        assertEquals(startY, coral.y, 0f)
+        repeat((0.5f / step).toInt()) { world.step(step, 0f, 1f, 0) }
+        assertFalse("decaying pressure should not detach coral", coral.loose)
+
+        repeat((0.8f / step).toInt()) { world.step(step, 0f, 1f, 1 shl coral.jet) }
+        assertTrue(coral.loose)
+        assertTrue("lifted to ${coral.y}", coral.y < startY - 0.2f)
+
+        repeat((25f / step).toInt()) { world.step(step, 0f, 1f, 0) }
+        assertEquals(ChamberWorld.HEIGHT - ChamberWorld.CORAL_RADIUS, coral.y, 0.002f)
+        assertTrue("still sliding at ${coral.vx}", kotlin.math.abs(coral.vx) < 0.01f)
+        assertTrue("not upright: ${coral.angle}", kotlin.math.cos(coral.angle) > 0.95f)
+
+        world.reset()
+        assertFalse(world.coral!!.loose)
+        assertEquals(startX, world.coral!!.x, 0f)
+    }
+
+    @Test
+    fun looseCoralSinksFasterThanARingAndRespondsLessToTheSameStream() {
+        val falling = ChamberWorld(1, Random(1))
+        val coral = falling.coral!!.apply { loose = true; x = 0.15f; y = 0.2f }
+        val ring = falling.rings.single().apply { x = coral.x; y = coral.y; vx = 0f; vy = 0f }
+        repeat((0.5f / step).toInt()) { falling.step(step, 0f, 1f, false) }
+        assertTrue("coral should sink faster", coral.vy > ring.vy)
+        assertTrue("coral should fall farther", coral.y > ring.y)
+
+        val pumping = ChamberWorld(1, Random(1))
+        val liftedCoral = pumping.coral!!.apply { loose = true; x = 0.5f; y = 1.3f }
+        val liftedRing = pumping.rings.single().apply {
+            x = liftedCoral.x; y = liftedCoral.y; vx = 0f; vy = 0f
+            phi = (PI / 2).toFloat(); roll = 0f
+        }
+        repeat((0.1f / step).toInt()) { pumping.step(step, 0f, 0f, true) }
+        assertTrue("stream should lift coral", liftedCoral.vy < 0f)
+        assertTrue("stream should lift ring faster", liftedRing.vy < liftedCoral.vy)
+    }
+
+
+    @Test
+    fun looseCoralBouncesOffPegShaftsTipsAndSupportsEvenDuringDrain() {
+        for (level in 1..5) {
+            for (draining in listOf(false, true)) {
+                for (contact in 0..5) {
+                    val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(level)) }
+                    val peg = world.pegs.first()
+                    val coral = world.coral!!.apply { loose = true }
+                    val shaftClearance = ChamberWorld.PEG_RADIUS + ChamberWorld.CORAL_RADIUS
+                    val mountClearance = ChamberWorld.MOUNT_HALF_WIDTH + ChamberWorld.CORAL_RADIUS
+                    val diagonal = kotlin.math.sqrt(0.5f)
+                    val nx = when (contact) { 0, 3 -> -1f; 1 -> 1f; 5 -> diagonal; else -> 0f }
+                    val ny = when (contact) { 2 -> -1f; 4 -> 1f; 5 -> diagonal; else -> 0f }
+                    when (contact) {
+                        0, 1 -> {
+                            coral.x = peg.x + nx * (shaftClearance + 0.001f)
+                            coral.y = (peg.tipY + peg.baseY) / 2f
+                        }
+                        2 -> {
+                            coral.x = peg.x
+                            coral.y = peg.tipY - shaftClearance - 0.001f
+                        }
+                        3 -> {
+                            coral.x = peg.x - mountClearance - 0.001f
+                            coral.y = (peg.mountTop + peg.mountBottom) / 2f
+                        }
+                        4 -> {
+                            coral.x = peg.x
+                            coral.y = peg.mountBottom + ChamberWorld.CORAL_RADIUS + 0.001f
+                        }
+                        5 -> {
+                            val clearance = ChamberWorld.MOUNT_CORNER + ChamberWorld.CORAL_RADIUS + 0.001f
+                            coral.x = peg.x + ChamberWorld.MOUNT_HALF_WIDTH - ChamberWorld.MOUNT_CORNER + nx * clearance
+                            coral.y = peg.mountBottom - ChamberWorld.MOUNT_CORNER + ny * clearance
+                        }
+                    }
+                    coral.vx = -nx * 0.8f
+                    coral.vy = -ny * 0.8f
+                    if (draining) world.startDrain()
+                    world.step(step, 0f, 0f, false)
+                    val label = "level $level, contact $contact, draining $draining"
+                    assertTrue("should bounce: $label", coral.vx * nx + coral.vy * ny > 0f)
+                    val x = coral.x
+                    val y = coral.y
+                    repeat(12) { world.step(step, 0f, 0f, false) }
+                    assertTrue("should move away freely: $label", (coral.x - x) * nx + (coral.y - y) * ny > 0f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun coralOverlappingTheSupportIsPushedOutside() {
+        val world = ChamberWorld(0, Random(1))
+        val peg = world.pegs.first()
+        val coral = world.coral!!.apply {
+            loose = true
+            x = peg.x
+            y = (peg.mountTop + peg.mountBottom) / 2f
+        }
+        world.step(step, 0f, 0f, false)
+        assertTrue(kotlin.math.abs(coral.x - peg.x) >= ChamberWorld.MOUNT_HALF_WIDTH + ChamberWorld.CORAL_RADIUS - 0.00001f)
+        assertTrue(coral.x.isFinite() && coral.y.isFinite())
+    }
+
 }

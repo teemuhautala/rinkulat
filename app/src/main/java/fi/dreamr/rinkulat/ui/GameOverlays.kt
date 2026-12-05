@@ -1,9 +1,10 @@
 package fi.dreamr.rinkulat.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -170,6 +171,7 @@ fun LevelSelectOverlay(
     tiles: List<LevelTile>,
     allowLocked: Boolean,
     onPick: (Int) -> Unit,
+    onShowLevelScores: (GameMode, Int) -> Unit,
     onClose: () -> Unit,
 ) = OverlayCard {
     Title(if (mode == GameMode.Challenge) "Challenge" else "Free play")
@@ -204,7 +206,9 @@ fun LevelSelectOverlay(
                         modifier = Modifier.weight(1f),
                         showBest = mode == GameMode.FreePlay,
                         resume = mode == GameMode.Challenge && tile.number == resumeLevel,
-                    ) { onPick(tile.number) }
+                        onClick = { onPick(tile.number) },
+                        onLongClick = { onShowLevelScores(mode, tile.number) },
+                    )
                 }
                 // Keep tile size even in a short last row.
                 repeat(Tiers.CHAPTER_LENGTH - chapter.size) { Spacer(Modifier.weight(1f)) }
@@ -216,6 +220,7 @@ fun LevelSelectOverlay(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun LevelTileButton(
     tile: LevelTile,
     theme: ToyTheme,
@@ -224,6 +229,7 @@ private fun LevelTileButton(
     showBest: Boolean,
     resume: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(12.dp)
     Box(
@@ -233,7 +239,7 @@ private fun LevelTileButton(
             .clip(shape)
             .background(Brush.verticalGradient(listOf(theme.liquidTop, theme.liquidBottom)))
             .border(2.dp, if (resume) PanelText else CaseEdge.copy(alpha = 0.8f), shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -324,6 +324,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         scoresVisible = true
     }
 
+    /** Open the score list associated with the selected level grid. */
+    fun showScoresForLevel(tab: GameMode, level: Int) {
+        commitName()
+        if (tab == GameMode.FreePlay) scoresLevel = level.coerceIn(1, Tiers.MAX_LEVEL)
+        scoresTab = tab
+        scoresVisible = true
+    }
+
     fun hideScores() {
         scoresVisible = false
     }

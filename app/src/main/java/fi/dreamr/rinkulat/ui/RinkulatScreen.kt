@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -77,6 +78,7 @@ import fi.dreamr.rinkulat.game.Jet
 import fi.dreamr.rinkulat.game.LevelLayout
 import fi.dreamr.rinkulat.game.Obstacle
 import fi.dreamr.rinkulat.game.Wormhole
+import fi.dreamr.rinkulat.game.Vortex
 import fi.dreamr.rinkulat.game.GameViewModel
 import fi.dreamr.rinkulat.game.rememberTiltReading
 import fi.dreamr.rinkulat.ui.theme.Backdrop
@@ -192,6 +194,7 @@ private fun BoxScope.GameLayers(
             tiles = viewModel.levelTiles,
             allowLocked = viewModel.isDebug,
             onPick = viewModel::pickLevel,
+            onShowLevelScores = viewModel::showScoresForLevel,
             onClose = viewModel::openMenu,
         )
     }
@@ -493,12 +496,14 @@ private fun Chamber(world: ChamberWorld, theme: ToyTheme, frame: () -> Long, mod
                 drawParticles(world, theme.particle, scale)
                 drawJets(world, scale)
             }
+            world.coral?.let { drawCoral(it, scale) }
             world.layout.obstacles.forEach { drawObstacle(it, scale, world.layout.attractingObstacles) }
             world.layout.wormholes?.let { (a, b) ->
                 // The two mouths swirl in opposite directions: in one, out the other.
                 drawWormhole(a, scale, world.clock)
                 drawWormhole(b, scale, -world.clock)
             }
+            world.layout.vortex?.let { drawVortex(it, scale, world.clock) }
             world.fish?.let { fish -> drawFish(fish, scale) }
             drawCaughtRings(world, scale, frontHalf = false)
             world.pegs.forEach { drawPeg(it, scale) }
@@ -798,6 +803,31 @@ private fun DrawScope.drawJets(world: ChamberWorld, scale: Float) {
     }
 }
 
+private val CoralPink = Color(0xFFFF7F6E)
+
+/** A small branching coral standing on its base; [ChamberWorld.Coral.angle] tips it over. */
+private fun DrawScope.drawCoral(coral: ChamberWorld.Coral, scale: Float) {
+    val r = ChamberWorld.CORAL_RADIUS * scale
+    val c = Offset(coral.x * scale, coral.y * scale)
+    rotate(coral.angle * 180f / PI.toFloat(), pivot = c) {
+        val base = c + Offset(0f, r)
+        val fork = c + Offset(0f, r * 0.25f)
+        // (start, end) pairs: trunk, two main branches and a side twig on each.
+        val branches = listOf(
+            base to c + Offset(0f, -r * 0.95f),
+            fork to c + Offset(-r * 0.7f, -r * 0.55f),
+            fork to c + Offset(r * 0.75f, -r * 0.45f),
+            c + Offset(-r * 0.45f, -r * 0.2f) to c + Offset(-r * 0.95f, -r * 0.05f),
+            c + Offset(r * 0.5f, -r * 0.1f) to c + Offset(r * 0.6f, -r * 0.9f),
+        )
+        branches.forEach { (from, to) ->
+            drawLine(CoralPink, from, to, strokeWidth = r * 0.28f, cap = StrokeCap.Round)
+        }
+        branches.forEach { (_, tip) -> drawCircle(Color(0xFFFFB3A3), r * 0.1f, tip) }
+        drawOval(CoralPink.copy(alpha = 0.9f), topLeft = base - Offset(r * 0.35f, r * 0.12f), size = Size(r * 0.7f, r * 0.24f))
+    }
+}
+
 private fun DrawScope.drawWormhole(hole: Wormhole, scale: Float, time: Float) {
     val center = Offset(hole.x * scale, hole.y * scale)
     val r = hole.radius * scale
@@ -826,6 +856,37 @@ private fun DrawScope.drawWormhole(hole: Wormhole, scale: Float, time: Float) {
                     style = Stroke(r * 0.08f),
                 )
             }
+        }
+    }
+}
+
+private fun DrawScope.drawVortex(vortex: Vortex, scale: Float, time: Float) {
+    val center = Offset(vortex.x * scale, vortex.y * scale)
+    val radius = vortex.radius * scale
+    val color = Color(0xFF8DE6E0)
+    drawCircle(
+        Brush.radialGradient(
+            0f to color.copy(alpha = 0.14f),
+            1f to Color.Transparent,
+            center = center,
+            radius = radius,
+        ),
+        radius,
+        center,
+    )
+    val rotation = (time * if (vortex.clockwise) 70f else -70f) % 360f
+    rotate(rotation, pivot = center) {
+        for (i in 0..2) {
+            val arcRadius = radius * (0.35f + i * 0.27f)
+            drawArc(
+                color.copy(alpha = 0.65f - i * 0.12f),
+                startAngle = 25f + i * 95f,
+                sweepAngle = if (vortex.clockwise) 90f else -90f,
+                useCenter = false,
+                topLeft = Offset(center.x - arcRadius, center.y - arcRadius),
+                size = Size(arcRadius * 2f, arcRadius * 2f),
+                style = Stroke(width = maxOf(1.5f, scale * 0.008f)),
+            )
         }
     }
 }

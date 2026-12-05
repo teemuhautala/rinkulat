@@ -27,6 +27,7 @@ On wide screens the HUD and toy case fill the width. The chamber keeps its 2:3 r
 - A ring is caught when it comes down onto a peg tip, centered within `CATCH_TOLERANCE`, and lying flat enough (`CATCH_MIN_FLATNESS`). Caught rings slide on the peg, stack, and can be pushed off the top by a strong jet.
 - Bubbles drift opposite the device gravity used by rings, including the vertical flip in upside-down levels. Their rise weakens as the device lies flat. In weightless space levels, bubble motion (buoyancy and flow) is reduced to 12% speed.
 - Win: all rings caught and settled onto their stacks (the clock stops at that moment). Pegs hold 12 rings each.
+- Coral (levels 1–5): a small decorative coral sits on one bottom nozzle (level 1 center, 2 left quarter, 3 right quarter, 4 center, 5 left quarter, set by `LevelLayout.coralJet`). Holding that nozzle's button for about a quarter-second builds enough pressure to break it loose; it then rides the liquid flow, is turned by flow shear, responds less to streams and sinks faster than rings (`CORAL_WEIGHT`, `CORAL_DRAG`) and settles upright on the floor wherever it lands. Rings pass through it. It bounces off peg shafts, tips and supports without being caught. It drops freely through the dry part of the chamber during the win drain, and restarting the level puts it back on its nozzle.
 - Win animation: scores and progress are saved at the win, then the water drains over `DRAIN_SECONDS` (3 s) before the result card. Running out of time skips it. Rings stay locked on their pegs, and moving pegs keep moving and carry them, until the water is restored on returning to the menu or level grid. The drain runs toward the level's "down", so upside-down levels drain toward the top. A fish already in the level swims out through its nearer side wall, staying underwater; one never appears just for the ending.
 
 ## Build
@@ -66,10 +67,10 @@ Buttons accumulate through levels 1–15. Mechanicals (16–20) has the full set
 | 4 | + top ¼ and ¾, + bottom corners aimed at the chamber center | — |
 | 5 | + top corners aimed at the center (full set: 5 bottom + 5 top) | — |
 | 6 | full set | obstacle |
-| 7 | full set | obstacle + current right |
-| 8 | full set | three obstacles (center + two higher on the sides) |
+| 7 | full set | three obstacles (center + two higher on the sides) |
+| 8 | full set | obstacle + current right |
 | 9 | full set | three obstacles + current right |
-| 10 | full set | three obstacles + split current (top right, bottom left) |
+| 10 | full set | split current (top right, bottom left) + clockwise vortex at the center |
 | 11 | full set | weightless: rings float, moved by the jets, currents and a faint pull from tilting |
 | 12 | full set | weightless + attracting obstacle (normal orientation) |
 | 13 | full set | weightless + upside down (pegs hang from above) + attracting obstacle |
@@ -86,6 +87,8 @@ Mechanicals uses a brass/copper theme with animated decorative gears, pipework, 
 Attracting obstacles (12–15) pull free rings within `ATTRACT_REACH` of their surface, up to `ATTRACT_ACCEL` at contact; a faint halo shows the range. The pull bends passing rings but jets free a ring resting against one.
 
 Wormholes (`LevelLayout.wormholes`, level 15) come in connected pairs: a free ring whose center enters one mouth reappears in the other with the same velocity, on the opposite side so it keeps travelling the same way, and can't re-enter until it has left the exit mouth. They don't pull or collide.
+
+Level 10 has no obstacles. Its central vortex adds a localized clockwise swirl to the existing split current, following the upper-right and lower-left stream directions.
 
 Upside down only flips the vertical gravity component, so left/right tilt still behaves intuitively. In debug builds, swipe the chamber left/right during play to jump between levels (play-testing aid). In free play this keeps 10 rings; in challenge it uses the level's real rings/time and turns the run into an unsaved practice run.
 # rinkulat
