@@ -15,7 +15,8 @@ Package: `fi.dreamr.rinkulat` · single-module Compose app (`:app`), portrait on
 - `ui/theme/Theme.kt` — `ToyTheme` per `ThemeId` (liquid, button, particle colors, scenery), provided through `LocalToyTheme`.
 - `ui/GameOverlays.kt` — start buttons, shared Challenge/Free-play level grid, Settings/reset confirmation, toy-styled level/result cards and scores list.
 - `ui/AdBanner.kt` — AdMob banner shown at the top of the start screen and free-play level grid (sample IDs for now).
-- `ui/RinkulatScreen.kt` — frame loop (`withFrameNanos`), HUD, toy case, chamber Canvas rendering, push button, win overlay.
+- `ui/GameSounds.kt` — Android SoundPool plays a looping water stream per held pump and a three-second drain when a level is won. The two synthesized clips live in `res/raw`. Pausing the activity stops all sounds.
+- `ui/RinkulatScreen.kt` — frame loop (`withFrameNanos`), HUD, toy case, chamber Canvas rendering, push button, win overlay. The themed scenery behind the rings shifts slightly with tilt changes (`SceneryParallax`, up to 0.025 world units, recentering over about 2 s) for a depth effect; water and foreground stay fixed.
 
 On wide screens the HUD and toy case fill the width. The chamber keeps its 2:3 ratio, so height limits it; the button strips match its width and grow with screen height.
 
@@ -27,7 +28,11 @@ On wide screens the HUD and toy case fill the width. The chamber keeps its 2:3 r
 - A ring is caught when it comes down onto a peg tip, centered within `CATCH_TOLERANCE`, and lying flat enough (`CATCH_MIN_FLATNESS`). Caught rings slide on the peg, stack, and can be pushed off the top by a strong jet.
 - Bubbles drift opposite the device gravity used by rings, including the vertical flip in upside-down levels. Their rise weakens as the device lies flat. In weightless space levels, bubble motion (buoyancy and flow) is reduced to 12% speed.
 - Win: all rings caught and settled onto their stacks (the clock stops at that moment). Pegs hold 12 rings each.
-- Coral (levels 1–5): a small decorative coral sits on one bottom nozzle (level 1 center, 2 left quarter, 3 right quarter, 4 center, 5 left quarter, set by `LevelLayout.coralJet`). Holding that nozzle's button for about a quarter-second builds enough pressure to break it loose; it then rides the liquid flow, is turned by flow shear, responds less to streams and sinks faster than rings (`CORAL_WEIGHT`, `CORAL_DRAG`) and settles upright on the floor wherever it lands. Rings pass through it. It bounces off peg shafts, tips and supports without being caught. It drops freely through the dry part of the chamber during the win drain, and restarting the level puts it back on its nozzle.
+- Props (`LevelLayout.prop`, a `PropSpot`): one small decoration per level, matching the chapter. Rings pass through props; props bounce off peg shafts, tips, supports and obstacles without being caught. They fall freely through the dry part of the chamber during the win drain, and restarting a level resets them. Per-kind tuning lives in `ChamberWorld`'s `*_PHYSICS` constants.
+  - Coral (1–5): sits on a bottom nozzle (level 1 center, 2 left quarter, 3 right quarter, 4 center, 5 left quarter). About a quarter-second hold on that nozzle's button breaks it loose. It then rides the flow, is turned by flow shear, responds less to streams and sinks faster than rings, and settles upright wherever it lands.
+  - Starfish (6–10): sits on a bottom nozzle and clings slightly harder (about 0.3 s). Once free it drifts and tumbles more than coral and sinks slower, then comes to rest on any two of its arms.
+  - Satellite (11–15): drifts loose from the start, placed clear of the pegs, obstacles and wormholes. It is weightless like the rings: the jets, the tilt and the attracting planets move it, and it passes through wormholes.
+  - Valve (16–20): sits on a bottom nozzle. Strong pressure from its jet unscrews it, turning its handwheel. Progress carries over between presses, and about 1.2 s in total frees it. Once loose it is heavy brass.
 - Win animation: scores and progress are saved at the win, then the water drains over `DRAIN_SECONDS` (3 s) before the result card. Running out of time skips it. Rings stay locked on their pegs, and moving pegs keep moving and carry them, until the water is restored on returning to the menu or level grid. The drain runs toward the level's "down", so upside-down levels drain toward the top. A fish already in the level swims out through its nearer side wall, staying underwater; one never appears just for the ending.
 
 ## Build
@@ -70,7 +75,7 @@ Buttons accumulate through levels 1–15. Mechanicals (16–20) has the full set
 | 7 | full set | three obstacles (center + two higher on the sides) |
 | 8 | full set | obstacle + current right |
 | 9 | full set | three obstacles + current right |
-| 10 | full set | split current (top right, bottom left) + clockwise vortex at the center |
+| 10 | full set | split current (top right, bottom left) + clockwise vortex near the top |
 | 11 | full set | weightless: rings float, moved by the jets, currents and a faint pull from tilting |
 | 12 | full set | weightless + attracting obstacle (normal orientation) |
 | 13 | full set | weightless + upside down (pegs hang from above) + attracting obstacle |
@@ -88,7 +93,7 @@ Attracting obstacles (12–15) pull free rings within `ATTRACT_REACH` of their s
 
 Wormholes (`LevelLayout.wormholes`, level 15) come in connected pairs: a free ring whose center enters one mouth reappears in the other with the same velocity, on the opposite side so it keeps travelling the same way, and can't re-enter until it has left the exit mouth. They don't pull or collide.
 
-Level 10 has no obstacles. Its central vortex adds a localized clockwise swirl to the existing split current, following the upper-right and lower-left stream directions.
+Level 10 has no obstacles. Its clockwise vortex sits 28% down the chamber on the vertical centerline. The swirl peaks halfway out to the visible radius of 0.24 world units and fades quickly toward the pegs.
 
 Upside down only flips the vertical gravity component, so left/right tilt still behaves intuitively. In debug builds, swipe the chamber left/right during play to jump between levels (play-testing aid). In free play this keeps 10 rings; in challenge it uses the level's real rings/time and turns the run into an unsaved practice run.
 # rinkulat

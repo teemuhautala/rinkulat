@@ -1,5 +1,69 @@
 # Last session
 
+**Date:** 21.12.2026
+
+**What changed:**
+Added synthesized water sounds with Android SoundPool. Each pump loops independently with slight pitch variation and a 90 ms tail for short taps. Winning in either mode replaces the pumps with a three-second drain. Timeouts skip the drain. Pausing stops playback.
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` passed.
+- Decoded both Ogg clips, checked their durations and peaks, and verified both are packaged in `build_output/Rinkulat-debug.apk` after running `~/bin/build_apk.sh`.
+
+**Known issues / follow-ups:**
+- Listen on a phone to check rapid taps, sustained and simultaneous pumps, and the drain against the animation.
+
+Previous session:
+
+**Date:** 19.12.2026
+
+**What changed:**
+Moved level 10's whirlpool from 35% to 30% down the chamber and increased its radius from 0.22 to 0.24. The swirl peaks at half the radius and fades faster toward the pegs. The split current is unchanged.
+After a second adjustment, the whirlpool sits 28% down the chamber with the same radius and flow.
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` passed, including a new test that isolates the swirl from the split current.
+- `~/bin/build_apk.sh` generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Play-test level 10 on a device to check the difficulty.
+
+Previous session:
+
+**Date:** 06.12.2026
+
+**What changed:**
+The levels 1–5 coral is now a generic `Prop` with a `PropKind`, set per level through `LevelLayout.prop` (`PropSpot`). Each chapter gets its own prop:
+- Starfish in 6–10, on nozzles 2/1/1/0/2. It clings for about 0.3 s, is lighter and drifts more, and rests on any two arms.
+- Satellite in 11–15. It starts adrift, feels the planets' pull and passes through wormholes.
+- Valve in 16–20, on nozzles 0/1/2/0/1. About 1.2 s of strong jet pressure, added up across presses, unscrews it and turns its red handwheel. Once free it is heavy brass.
+
+All props now also bounce off obstacles. Per-kind tuning is in `CORAL_/STARFISH_/SATELLITE_/VALVE_PHYSICS`.
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` passes. New tests cover prop kinds per chapter, starfish detach and settle, satellite pushed by a jet, and valve partial loosening across presses.
+- `~/bin/build_apk.sh` generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Play-test the new props on a device: drawing size and look, starfish and valve break times, and satellite drift speed.
+- The tilt parallax from earlier today also still needs a device check.
+
+Previous session:
+
+**Date:** 06.12.2026
+
+**What changed:**
+Added a tilt parallax to the chamber background. The themed scenery shifts by up to 0.025 world units when the tilt changes, then eases back to center over about 1.8 s. It is drawn 5% enlarged so its floor- and wall-anchored pieces stay covered. Water, particles, jets, pegs, rings and the glass glare don't move. Tuning constants (`PARALLAX_*`) are in `RinkulatScreen.kt`.
+
+**Verification performed:**
+- `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug` passes.
+- `~/bin/build_apk.sh` generated `build_output/Rinkulat-debug.apk`.
+
+**Known issues / follow-ups:**
+- Test strength and direction on a device. To reverse the direction, flip the sign of `PARALLAX_GAIN`.
+- A portrait/reverse-portrait flip may cause a brief shift that settles within about 2 s.
+
+Previous session:
+
 **Date:** 18.11.2026
 
 **What changed:**

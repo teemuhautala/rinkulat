@@ -290,18 +290,43 @@ class ChamberWorld(
     class Particle(var x: Float, var y: Float, val size: Float, val isBubble: Boolean)
 
     /**
-     * A small coral piece resting on the bottom nozzle [jet]. Building pressure in that jet breaks it loose;
-     * the liquid then carries it as it sinks back to the floor. Decoration only: rings pass through it.
+     * A small themed decoration (coral, starfish, satellite or valve). Most rest on the bottom nozzle [jet]
+     * until pressure in that jet frees them; a satellite ([jet] null) drifts from the start. Once loose, the
+     * liquid carries it and it settles back on the floor. Rings pass through it; it bounces off pegs and obstacles.
      */
-    class Coral(val jet: Int, var x: Float, var y: Float) {
+    class Prop(val kind: PropKind, val jet: Int?, var x: Float, var y: Float) {
         var vx = 0f
         var vy = 0f
 
         /** Rotation in radians; 0 = standing upright on a normal floor. */
         var angle = 0f
         var spin = 0f
-        var loose = false
+        var loose = jet == null
+
+        /** Valve only: how far it has been unscrewed, 0 to 1; it comes free at 1. Never winds back. */
+        var looseness = 0f
+
+        /** Valve only: handwheel turn in radians, for drawing. */
+        var wheel = 0f
+
+        /** The wormhole mouth it just came out of, so it can't bounce straight back. */
+        internal var wormholeExit: Wormhole? = null
     }
+
+    /** How a prop kind moves once loose. */
+    private class PropPhysics(
+        /** Jet strength needed to start freeing it. */
+        val breakStrength: Float,
+        /** Seconds of jet at [breakStrength] or above to unscrew it fully; 0 breaks it off at once. */
+        val unscrewSeconds: Float,
+        val weight: Float,
+        val drag: Float,
+        val shearSpin: Float,
+        /** Torque turning it back onto its base when on the floor; 0 for none. */
+        val righting: Float,
+        /** Rotational symmetry: a starfish rests equally well on any of its five arms. */
+        val symmetry: Int,
+    )
 
     var layout: LevelLayout = LevelLayout.CLASSIC
         private set
@@ -325,7 +350,7 @@ class ChamberWorld(
     var jetStrengths = FloatArray(layout.jets.size)
         private set
 
-    var coral: Coral? = createCoral()
+    var prop: Prop? = createProp()
         private set
 
     /** Strongest jet right now, for turbulence and visuals. */
@@ -437,16 +462,12 @@ class ChamberWorld(
             drainProgress = min(1f, drainProgress + dt / DRAIN_SECONDS)
             stepParticles(dt, gravityX, gravityY * if (layout.upsideDown) -1f else 1f)
             stepFishExit(dt)
-            stepCoral(dt, gx, gy)
+            stepProp(dt, gx, gy)
             return
         }
 
-        coral?.let {
-            if (!it.loose && pressedJets and (1 shl it.jet) != 0 &&
-                jetStrengths[it.jet] >= CORAL_BREAK_STRENGTH
-            ) it.loose = true
-        }
-        stepCoral(dt, gx, gy)
+        prop?.let { loosenProp(it, dt, pressedJets) }
+        stepProp(dt, gx, gy)
 
         for (ring in rings) {
             if (ring.isCaught) stepCaught(ring, dt, gx, gy) else stepFree(ring, dt, gx, gy)
@@ -516,7 +537,8 @@ class ChamberWorld(
             val distance = sqrt(dx * dx + dy * dy)
             if (distance > 1e-4f) {
                 val normalizedDistance = distance / vortex.radius
-                val influence = normalizedDistance * exp(-normalizedDistance * normalizedDistance)
+                // Peak halfway to the visible rim, then fade quickly toward the pegs.
+                val influence = normalizedDistance * exp(-2f * normalizedDistance * normalizedDistance)
                 val direction = if (vortex.clockwise) 1f else -1f
                 val swirlSpeed = VORTEX_SPEED * influence * direction
                 vx += -dy / distance * swirlSpeed
@@ -541,7 +563,7 @@ class ChamberWorld(
         pegs = createPegs()
         rings = createRings(ringCount)
         jetStrengths = FloatArray(layout.jets.size)
-        coral = createCoral()
+        prop = createProp()
         jet = 0f
         elapsed = 0f
         started = false
@@ -651,11 +673,13 @@ class ChamberWorld(
      * obstacle's surface, growing linearly to [ATTRACT_ACCEL] at contact: enough to bend a passing ring's
      * path, weak enough that a jet or a tilt frees a ring resting against it.
      */
-    internal fun obstaclePull(ring: Ring, obstacle: Obstacle, out: FloatArray) {
+    internal fun obstaclePull(ring: Ring, obstacle: Obstacle, out: FloatArray) = obstaclePull(ring.x, ring.y, obstacle, out)
+
+    private fun obstaclePull(x: Float, y: Float, obstacle: Obstacle, out: FloatArray) {
         out[0] = 0f
         out[1] = 0f
-        val dx = obstacle.x - ring.x
-        val dy = obstacle.y - ring.y
+        val dx = obstacle.x - x
+        val dy = obstacle.y - y
         val dist = sqrt(dx * dx + dy * dy)
         val gap = dist - obstacle.radius
         if (gap >= ATTRACT_REACH || dist < 1e-4f) return
@@ -978,17 +1002,45 @@ class ChamberWorld(
         }
     }
 
-    private fun createCoral(): Coral? = layout.coralJet?.let { i ->
-        val nozzle = layout.jets[i]
-        Coral(i, nozzle.x, if (layout.upsideDown) CORAL_RADIUS else HEIGHT - CORAL_RADIUS).apply {
-            if (layout.upsideDown) angle = PI.toFloat()
+    private fun createProp(): Prop? = layout.prop?.let { spot ->
+        val jet = spot.jet
+        if (jet == null) {
+            // Already adrift, turning slowly.
+            Prop(spot.kind, null, spot.x, spot.y).apply { spin = SATELLITE_START_SPIN }
+        } else {
+            Prop(spot.kind, jet, layout.jets[jet].x, if (layout.upsideDown) PROP_RADIUS else HEIGHT - PROP_RADIUS).apply {
+                if (layout.upsideDown) angle = PI.toFloat()
+            }
         }
     }
 
-    /** A loose coral is heavier than a ring in the liquid; it drops freely where the water has drained. */
-    private fun stepCoral(dt: Float, gx: Float, gy: Float) {
-        val c = coral ?: return
+    private fun physicsOf(kind: PropKind) = when (kind) {
+        PropKind.Coral -> CORAL_PHYSICS
+        PropKind.Starfish -> STARFISH_PHYSICS
+        PropKind.Satellite -> SATELLITE_PHYSICS
+        PropKind.Valve -> VALVE_PHYSICS
+    }
+
+    /** Strong pressure in the prop's own jet breaks it off, or for a valve unscrews it a little at a time. */
+    private fun loosenProp(p: Prop, dt: Float, pressedJets: Int) {
+        val jet = p.jet ?: return
+        if (p.loose || pressedJets and (1 shl jet) == 0) return
+        val physics = physicsOf(p.kind)
+        if (jetStrengths[jet] < physics.breakStrength) return
+        if (physics.unscrewSeconds <= 0f) {
+            p.loose = true
+            return
+        }
+        p.looseness = min(1f, p.looseness + dt / physics.unscrewSeconds)
+        p.wheel += VALVE_WHEEL_SPEED * dt
+        if (p.looseness >= 1f) p.loose = true
+    }
+
+    /** A loose prop sinks through the liquid with its kind's weight and drag; it drops freely where the water has drained. */
+    private fun stepProp(dt: Float, gx: Float, gy: Float) {
+        val c = prop ?: return
         if (!c.loose) return
+        val physics = physicsOf(c.kind)
         val inWater = if (layout.upsideDown) c.y < waterSurfaceY else c.y > waterSurfaceY
         if (inWater) {
             if (drainStarted) {
@@ -998,10 +1050,19 @@ class ChamberWorld(
                 flowAt(c.x, c.y, flow)
                 // Shear across the piece turns it over, like the rings' tumbling.
                 flowAt(c.x + 0.02f, c.y, flowSide)
-                c.spin += CORAL_SHEAR_SPIN * (flowSide[1] - flow[1]) / 0.02f * dt
+                c.spin += physics.shearSpin * (flowSide[1] - flow[1]) / 0.02f * dt
             }
-            c.vx += (CORAL_DRAG * (flow[0] - c.vx) + gx * CORAL_WEIGHT) * dt
-            c.vy += (CORAL_DRAG * (flow[1] - c.vy) + gy * CORAL_WEIGHT) * dt
+            var ax = gx * physics.weight
+            var ay = gy * physics.weight
+            if (layout.attractingObstacles && !drainStarted) {
+                for (obstacle in layout.obstacles) {
+                    obstaclePull(c.x, c.y, obstacle, pull)
+                    ax += pull[0]
+                    ay += pull[1]
+                }
+            }
+            c.vx += (physics.drag * (flow[0] - c.vx) + ax) * dt
+            c.vy += (physics.drag * (flow[1] - c.vy) + ay) * dt
         } else {
             c.vx += gx * dt
             c.vy += gy * dt
@@ -1009,9 +1070,11 @@ class ChamberWorld(
         c.spin *= exp(-ANGULAR_DAMPING * dt)
         c.x += c.vx * dt
         c.y += c.vy * dt
-        for (peg in pegs) collideCoralWithPeg(c, peg)
+        layout.wormholes?.let { propThroughWormholes(c, it) }
+        for (peg in pegs) collidePropWithPeg(c, peg)
+        for (obstacle in layout.obstacles) pushPropOut(c, obstacle.x, obstacle.y, 0f, 0f, obstacle.radius)
 
-        val r = CORAL_RADIUS
+        val r = PROP_RADIUS
         if (c.x < r) {
             c.x = r
             if (c.vx < 0f) c.vx = -c.vx * RESTITUTION
@@ -1028,54 +1091,73 @@ class ChamberWorld(
             if (c.vy > 0f) c.vy = -c.vy * RESTITUTION
         }
         if (onFloor) {
-            // Resting on the floor it slides to a stop and tips back onto its base.
+            // Resting on the floor it slides to a stop and tips back onto its base (any arm, for a starfish).
             c.vx *= FLOOR_FRICTION
             val upright = if (layout.upsideDown) PI.toFloat() else 0f
-            c.spin -= CORAL_RIGHTING * sin(c.angle - upright) * dt
-            c.spin *= exp(-CORAL_FLOOR_DAMPING * dt)
+            val n = physics.symmetry
+            c.spin -= physics.righting * sin(n * (c.angle - upright)) / n * dt
+            c.spin *= exp(-PROP_FLOOR_DAMPING * dt)
         }
         c.angle = wrapAngle(c.angle + c.spin * dt)
     }
 
-    /** Solid contacts only: coral never enters the ring-catching or stacking logic. */
-    private fun collideCoralWithPeg(coral: Coral, peg: Peg) {
+    /** Same rule as rings in [travelThrough]: enter one mouth, come out of the other. */
+    private fun propThroughWormholes(p: Prop, pair: Pair<Wormhole, Wormhole>) {
+        fun inside(hole: Wormhole) = (p.x - hole.x).let { it * it } + (p.y - hole.y).let { it * it } < hole.radius * hole.radius
+        val exit = p.wormholeExit
+        if (exit != null) {
+            if (inside(exit)) return
+            p.wormholeExit = null
+        }
+        val (entry, target) = when {
+            inside(pair.first) -> pair.first to pair.second
+            inside(pair.second) -> pair.second to pair.first
+            else -> return
+        }
+        p.x = target.x - (p.x - entry.x)
+        p.y = target.y - (p.y - entry.y)
+        p.wormholeExit = target
+    }
+
+    /** Solid contacts only: prop never enters the ring-catching or stacking logic. */
+    private fun collidePropWithPeg(prop: Prop, peg: Peg) {
         val c = cos(peg.angle)
         val s = sin(peg.angle)
-        val dx = coral.x - peg.x
-        val dy = coral.y - peg.baseY
-        val vx = coral.vx - peg.velocityX + peg.angularVelocity * dy
-        val vy = coral.vy - peg.velocityY - peg.angularVelocity * dx
-        coral.x = c * dx + s * dy
-        coral.y = -s * dx + c * dy
-        coral.vx = c * vx + s * vy
-        coral.vy = -s * vx + c * vy
+        val dx = prop.x - peg.x
+        val dy = prop.y - peg.baseY
+        val vx = prop.vx - peg.velocityX + peg.angularVelocity * dy
+        val vy = prop.vy - peg.velocityY - peg.angularVelocity * dx
+        prop.x = c * dx + s * dy
+        prop.y = -s * dx + c * dy
+        prop.vx = c * vx + s * vy
+        prop.vy = -s * vx + c * vy
 
         val shaftCenter = (peg.tipY - peg.baseY) / 2f
-        pushCoralOut(coral, 0f, shaftCenter, 0f, abs(shaftCenter), PEG_RADIUS)
-        pushCoralOut(
-            coral, 0f, peg.sink * MOUNT_HEIGHT / 2f,
+        pushPropOut(prop, 0f, shaftCenter, 0f, abs(shaftCenter), PEG_RADIUS)
+        pushPropOut(
+            prop, 0f, peg.sink * MOUNT_HEIGHT / 2f,
             MOUNT_HALF_WIDTH - MOUNT_CORNER, MOUNT_HEIGHT / 2f - MOUNT_CORNER, MOUNT_CORNER,
         )
 
-        val worldX = c * coral.x - s * coral.y
-        val worldY = s * coral.x + c * coral.y
-        val localVx = coral.vx
-        coral.vx = c * localVx - s * coral.vy + peg.velocityX - peg.angularVelocity * worldY
-        coral.vy = s * localVx + c * coral.vy + peg.velocityY + peg.angularVelocity * worldX
-        coral.x = peg.x + worldX
-        coral.y = peg.baseY + worldY
+        val worldX = c * prop.x - s * prop.y
+        val worldY = s * prop.x + c * prop.y
+        val localVx = prop.vx
+        prop.vx = c * localVx - s * prop.vy + peg.velocityX - peg.angularVelocity * worldY
+        prop.vy = s * localVx + c * prop.vy + peg.velocityY + peg.angularVelocity * worldX
+        prop.x = peg.x + worldX
+        prop.y = peg.baseY + worldY
     }
 
-    /** Bounce a circular coral off a rounded rectangle (a capsule when one half-extent is zero). */
-    private fun pushCoralOut(coral: Coral, cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, radius: Float) {
-        val dx = coral.x - cx
-        val dy = coral.y - cy
+    /** Bounce a circular prop off a rounded rectangle (a capsule when one half-extent is zero). */
+    private fun pushPropOut(prop: Prop, cx: Float, cy: Float, halfWidth: Float, halfHeight: Float, radius: Float) {
+        val dx = prop.x - cx
+        val dy = prop.y - cy
         val nearestX = dx.coerceIn(-halfWidth, halfWidth)
         val nearestY = dy.coerceIn(-halfHeight, halfHeight)
         val outsideX = dx - nearestX
         val outsideY = dy - nearestY
         val distance = sqrt(outsideX * outsideX + outsideY * outsideY)
-        val clearance = radius + CORAL_RADIUS
+        val clearance = radius + PROP_RADIUS
         if (distance >= clearance) return
         val nx: Float
         val ny: Float
@@ -1093,12 +1175,12 @@ class ChamberWorld(
             ny = if (sideways) 0f else (if (dy < 0f) -1f else 1f)
             penetration = clearance + if (sideways) gapX else gapY
         }
-        coral.x += nx * penetration
-        coral.y += ny * penetration
-        val vn = coral.vx * nx + coral.vy * ny
+        prop.x += nx * penetration
+        prop.y += ny * penetration
+        val vn = prop.vx * nx + prop.vy * ny
         if (vn < 0f) {
-            coral.vx -= (1f + RESTITUTION) * vn * nx
-            coral.vy -= (1f + RESTITUTION) * vn * ny
+            prop.vx -= (1f + RESTITUTION) * vn * nx
+            prop.vy -= (1f + RESTITUTION) * vn * ny
         }
     }
 
@@ -1183,16 +1265,40 @@ class ChamberWorld(
         const val MOUNT_CORNER = PEG_RADIUS * 2f
         const val PARTICLE_COUNT = 60
         const val BUBBLE_RISE_SPEED = 0.08f
-        const val CORAL_RADIUS = 0.035f
+        const val PROP_RADIUS = 0.035f
 
-        // Require about 0.23 s of pressure from rest before the coral breaks off its nozzle.
-        const val CORAL_BREAK_STRENGTH = 0.85f
-        // Heavier than rings, with weaker flow coupling and a still-water terminal speed of ~0.66.
-        const val CORAL_WEIGHT = 1.2f
-        const val CORAL_DRAG = 2f
-        const val CORAL_SHEAR_SPIN = 0.3f
-        const val CORAL_RIGHTING = 25f
-        const val CORAL_FLOOR_DAMPING = 8f
+        const val PROP_FLOOR_DAMPING = 8f
+
+        // Coral: about 0.23 s of pressure from rest breaks it off. Heavier than rings, with weaker flow
+        // coupling and a still-water terminal speed of ~0.66.
+        private val CORAL_PHYSICS = PropPhysics(
+            breakStrength = 0.85f, unscrewSeconds = 0f, weight = 1.2f, drag = 2f,
+            shearSpin = 0.3f, righting = 25f, symmetry = 1,
+        )
+
+        // Starfish: clings a little harder, then drifts and tumbles more than coral and sinks slower.
+        private val STARFISH_PHYSICS = PropPhysics(
+            breakStrength = 0.92f, unscrewSeconds = 0f, weight = 0.9f, drag = 2.6f,
+            shearSpin = 0.5f, righting = 25f, symmetry = 5,
+        )
+
+        // Satellite: loose from the start; weightless levels leave it only the faint tilt pull, so the
+        // jets and planets move it. No preferred side up.
+        private val SATELLITE_PHYSICS = PropPhysics(
+            breakStrength = 1f, unscrewSeconds = 0f, weight = 1f, drag = 1.5f,
+            shearSpin = 0.4f, righting = 0f, symmetry = 1,
+        )
+        const val SATELLITE_START_SPIN = 0.4f
+
+        // Valve: about 1.2 s of strong pressure in total unscrews it, over one long press or several.
+        // Heavy brass once free.
+        private val VALVE_PHYSICS = PropPhysics(
+            breakStrength = 0.85f, unscrewSeconds = 1.2f, weight = 1.6f, drag = 1.6f,
+            shearSpin = 0.25f, righting = 25f, symmetry = 1,
+        )
+
+        /** Handwheel turn rate while the valve is being unscrewed (rad/s). */
+        const val VALVE_WHEEL_SPEED = 6f
 
         /** Pressed-jets mask with every jet held. */
         const val ALL_JETS = -1

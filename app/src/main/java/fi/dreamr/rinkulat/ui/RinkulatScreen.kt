@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,9 +60,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import fi.dreamr.rinkulat.game.ChamberWorld
 import fi.dreamr.rinkulat.game.GameMode
@@ -77,6 +83,7 @@ import fi.dreamr.rinkulat.game.HudState
 import fi.dreamr.rinkulat.game.Jet
 import fi.dreamr.rinkulat.game.LevelLayout
 import fi.dreamr.rinkulat.game.Obstacle
+import fi.dreamr.rinkulat.game.PropKind
 import fi.dreamr.rinkulat.game.Wormhole
 import fi.dreamr.rinkulat.game.Vortex
 import fi.dreamr.rinkulat.game.GameViewModel
@@ -93,6 +100,7 @@ import fi.dreamr.rinkulat.ui.theme.toyThemeFor
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -102,30 +110,106 @@ fun RinkulatScreen(viewModel: GameViewModel = viewModel()) {
     val tilt = rememberTiltReading()
     // Bit i is set while the button for jet i is held.
     val pressedJets = remember { mutableIntStateOf(0) }
-    // A new layout brings new buttons; drop presses held on the old ones.
-    LaunchedEffect(viewModel.layout) { pressedJets.intValue = 0 }
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val sounds = remember(context, lifecycle) { GameSounds(context) }
+    DisposableEffect(sounds) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                pressedJets.intValue = 0
+                sounds.stopAll()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            sounds.release()
+        }
+    }
+    LaunchedEffect(viewModel.layout, viewModel.phase) {
+        pressedJets.intValue = 0
+        if (viewModel.phase !is GamePhase.Draining) sounds.stopAll()
+    }
+    val parallax = remember { SceneryParallax() }
 
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, sounds) {
         var last = 0L
         while (true) {
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0f else (now - last) / 1_000_000_000f
                 last = now
+                val playing = viewModel.phase == GamePhase.Playing
                 viewModel.advance(dt, tilt.x, tilt.y, pressedJets.intValue, tilt.shakeX, tilt.shakeY)
+                if (playing && viewModel.phase is GamePhase.Draining && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    sounds.playDrain()
+                }
+                parallax.update(dt, tilt.x, tilt.y)
             }
         }
     }
 
     CompositionLocalProvider(LocalToyTheme provides toyThemeFor(viewModel.themeId)) {
-        GameContent(viewModel, pressedJets.intValue) { jet, down ->
+        GameContent(viewModel, parallax, pressedJets.intValue) { jet, down ->
+            if (viewModel.phase != GamePhase.Playing || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@GameContent
+            sounds.setPump(jet, down)
             val bit = 1 shl jet
             pressedJets.intValue = if (down) pressedJets.intValue or bit else pressedJets.intValue and bit.inv()
         }
     }
 }
 
+/**
+ * Small offset (world units) of the background scenery that follows changes in tilt, so it seems to sit
+ * deeper than the rings. A slow baseline tracks the reading, so the offset eases back to center and the
+ * angle the phone is usually held at doesn't matter. Updated from the frame loop; drawn on the next frame.
+ */
+private class SceneryParallax {
+    private var baseX = 0f
+    private var baseY = 0f
+    private var started = false
+    var offsetX = 0f
+        private set
+    var offsetY = 0f
+        private set
+
+    fun update(frameDt: Float, gravityX: Float, gravityY: Float) {
+        if (!started) {
+            baseX = gravityX
+            baseY = gravityY
+            started = true
+        }
+        // Cap the step so resuming after a pause doesn't snap.
+        val dt = frameDt.coerceIn(0f, 0.1f)
+        val recenter = 1f - exp(-dt / PARALLAX_RECENTER_SECONDS)
+        baseX += (gravityX - baseX) * recenter
+        baseY += (gravityY - baseY) * recenter
+        val targetX = ((gravityX - baseX) * PARALLAX_GAIN).coerceIn(-PARALLAX_MAX, PARALLAX_MAX)
+        val targetY = ((gravityY - baseY) * PARALLAX_GAIN).coerceIn(-PARALLAX_MAX, PARALLAX_MAX)
+        // Light smoothing hides sensor noise.
+        val follow = 1f - exp(-dt / PARALLAX_SMOOTH_SECONDS)
+        offsetX += (targetX - offsetX) * follow
+        offsetY += (targetY - offsetY) * follow
+    }
+}
+
+/** World units of scenery shift per g of tilt change; positive slides the scenery downhill. */
+private const val PARALLAX_GAIN = 0.06f
+
+/** Largest scenery shift, in world units (the chamber is 1.0 wide). */
+private const val PARALLAX_MAX = 0.025f
+private const val PARALLAX_RECENTER_SECONDS = 1.8f
+private const val PARALLAX_SMOOTH_SECONDS = 0.1f
+
+/** Scenery is drawn slightly enlarged so edge-anchored pieces still reach the walls while shifted. */
+private const val PARALLAX_OVERSCAN = 1.05f
+
 @Composable
-private fun GameContent(viewModel: GameViewModel, pressedJets: Int, onJetPressChange: (jet: Int, down: Boolean) -> Unit) {
+private fun GameContent(
+    viewModel: GameViewModel,
+    parallax: SceneryParallax,
+    pressedJets: Int,
+    onJetPressChange: (jet: Int, down: Boolean) -> Unit,
+) {
     val phase = viewModel.phase
     val atStart = phase == GamePhase.Menu || phase == GamePhase.LevelSelect || phase == GamePhase.Settings
     BackHandler(enabled = viewModel.scoresVisible || phase == GamePhase.LevelSelect || phase == GamePhase.Settings) {
@@ -142,7 +226,7 @@ private fun GameContent(viewModel: GameViewModel, pressedJets: Int, onJetPressCh
         }
         // Overlays stay inside this box so they never cover the ad banner above it.
         Box(Modifier.weight(1f)) {
-            GameLayers(viewModel, phase, atStart, pressedJets, onJetPressChange)
+            GameLayers(viewModel, parallax, phase, atStart, pressedJets, onJetPressChange)
         }
     }
 }
@@ -150,6 +234,7 @@ private fun GameContent(viewModel: GameViewModel, pressedJets: Int, onJetPressCh
 @Composable
 private fun BoxScope.GameLayers(
     viewModel: GameViewModel,
+    parallax: SceneryParallax,
     phase: GamePhase,
     atStart: Boolean,
     pressedJets: Int,
@@ -175,6 +260,7 @@ private fun BoxScope.GameLayers(
             world = viewModel.world,
             layout = viewModel.layout,
             frame = { viewModel.frame },
+            parallax = parallax,
             pressedJets = pressedJets,
             onSwipe = if (viewModel.hud.canSwipeLevels) viewModel::changeLevel else null,
             onJetPressChange = onJetPressChange,
@@ -312,6 +398,7 @@ private fun ToyCase(
     world: ChamberWorld,
     layout: LevelLayout,
     frame: () -> Long,
+    parallax: SceneryParallax,
     pressedJets: Int,
     onJetPressChange: (jet: Int, down: Boolean) -> Unit,
     onSwipe: ((delta: Int) -> Unit)?,
@@ -369,6 +456,7 @@ private fun ToyCase(
                     world = world,
                     theme = theme,
                     frame = frame,
+                    parallax = parallax,
                     modifier = Modifier
                         .aspectRatio(ChamberWorld.WIDTH / ChamberWorld.HEIGHT, matchHeightConstraintsFirst = true)
                         .clip(RoundedCornerShape(24.dp))
@@ -455,16 +543,25 @@ private fun PumpButton(pressed: Boolean, onPressChange: (Boolean) -> Unit, modif
                 awaitEachGesture {
                     awaitFirstDown()
                     currentOnPressChange(true)
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    waitForUpOrCancellation()
-                    currentOnPressChange(false)
+                    try {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        waitForUpOrCancellation()
+                    } finally {
+                        currentOnPressChange(false)
+                    }
                 }
             },
     )
 }
 
 @Composable
-private fun Chamber(world: ChamberWorld, theme: ToyTheme, frame: () -> Long, modifier: Modifier = Modifier) {
+private fun Chamber(
+    world: ChamberWorld,
+    theme: ToyTheme,
+    frame: () -> Long,
+    parallax: SceneryParallax,
+    modifier: Modifier = Modifier,
+) {
     Canvas(modifier) {
         frame() // Read to redraw every simulated frame.
         val scale = min(size.width / ChamberWorld.WIDTH, size.height / ChamberWorld.HEIGHT)
@@ -479,11 +576,21 @@ private fun Chamber(world: ChamberWorld, theme: ToyTheme, frame: () -> Long, mod
                 drawPath(drain.water, liquid)
                 drawPath(drain.dry, lerp(theme.liquidBottom, Color.Black, DRY_CHAMBER_DARKEN))
             }
-            when (theme.scenery) {
-                Scenery.Garden -> drawGardenScenery(scale)
-                Scenery.Sea -> drawSeaScenery(scale)
-                Scenery.Space -> drawSpaceScenery(scale)
-                Scenery.Mechanicals -> drawMechanicalScenery(scale, world.clock)
+            // Only the scenery shifts with tilt; water, particles and everything in front stay put.
+            withTransform({
+                translate(parallax.offsetX * scale, parallax.offsetY * scale)
+                scale(
+                    PARALLAX_OVERSCAN,
+                    PARALLAX_OVERSCAN,
+                    pivot = Offset(ChamberWorld.WIDTH * scale / 2f, ChamberWorld.HEIGHT * scale / 2f),
+                )
+            }) {
+                when (theme.scenery) {
+                    Scenery.Garden -> drawGardenScenery(scale)
+                    Scenery.Sea -> drawSeaScenery(scale)
+                    Scenery.Space -> drawSpaceScenery(scale)
+                    Scenery.Mechanicals -> drawMechanicalScenery(scale, world.clock)
+                }
             }
             if (drain != null) {
                 // Bubbles, specks and streams exist only in the remaining water.
@@ -496,7 +603,7 @@ private fun Chamber(world: ChamberWorld, theme: ToyTheme, frame: () -> Long, mod
                 drawParticles(world, theme.particle, scale)
                 drawJets(world, scale)
             }
-            world.coral?.let { drawCoral(it, scale) }
+            world.prop?.let { drawProp(it, scale) }
             world.layout.obstacles.forEach { drawObstacle(it, scale, world.layout.attractingObstacles) }
             world.layout.wormholes?.let { (a, b) ->
                 // The two mouths swirl in opposite directions: in one, out the other.
@@ -805,27 +912,108 @@ private fun DrawScope.drawJets(world: ChamberWorld, scale: Float) {
 
 private val CoralPink = Color(0xFFFF7F6E)
 
-/** A small branching coral standing on its base; [ChamberWorld.Coral.angle] tips it over. */
-private fun DrawScope.drawCoral(coral: ChamberWorld.Coral, scale: Float) {
-    val r = ChamberWorld.CORAL_RADIUS * scale
-    val c = Offset(coral.x * scale, coral.y * scale)
-    rotate(coral.angle * 180f / PI.toFloat(), pivot = c) {
-        val base = c + Offset(0f, r)
-        val fork = c + Offset(0f, r * 0.25f)
-        // (start, end) pairs: trunk, two main branches and a side twig on each.
-        val branches = listOf(
-            base to c + Offset(0f, -r * 0.95f),
-            fork to c + Offset(-r * 0.7f, -r * 0.55f),
-            fork to c + Offset(r * 0.75f, -r * 0.45f),
-            c + Offset(-r * 0.45f, -r * 0.2f) to c + Offset(-r * 0.95f, -r * 0.05f),
-            c + Offset(r * 0.5f, -r * 0.1f) to c + Offset(r * 0.6f, -r * 0.9f),
-        )
-        branches.forEach { (from, to) ->
-            drawLine(CoralPink, from, to, strokeWidth = r * 0.28f, cap = StrokeCap.Round)
+/** Draws the level's prop at its position, turned by [ChamberWorld.Prop.angle]; each shape stands on its base at angle 0. */
+private fun DrawScope.drawProp(prop: ChamberWorld.Prop, scale: Float) {
+    val r = ChamberWorld.PROP_RADIUS * scale
+    val c = Offset(prop.x * scale, prop.y * scale)
+    rotate(prop.angle * 180f / PI.toFloat(), pivot = c) {
+        when (prop.kind) {
+            PropKind.Coral -> drawCoral(c, r)
+            PropKind.Starfish -> drawLooseStarfish(c, r)
+            PropKind.Satellite -> drawSatellite(c, r)
+            PropKind.Valve -> drawValve(c, r, prop.wheel)
         }
-        branches.forEach { (_, tip) -> drawCircle(Color(0xFFFFB3A3), r * 0.1f, tip) }
-        drawOval(CoralPink.copy(alpha = 0.9f), topLeft = base - Offset(r * 0.35f, r * 0.12f), size = Size(r * 0.7f, r * 0.24f))
     }
+}
+
+/** A small branching coral standing on its base. */
+private fun DrawScope.drawCoral(c: Offset, r: Float) {
+    val base = c + Offset(0f, r)
+    val fork = c + Offset(0f, r * 0.25f)
+    // (start, end) pairs: trunk, two main branches and a side twig on each.
+    val branches = listOf(
+        base to c + Offset(0f, -r * 0.95f),
+        fork to c + Offset(-r * 0.7f, -r * 0.55f),
+        fork to c + Offset(r * 0.75f, -r * 0.45f),
+        c + Offset(-r * 0.45f, -r * 0.2f) to c + Offset(-r * 0.95f, -r * 0.05f),
+        c + Offset(r * 0.5f, -r * 0.1f) to c + Offset(r * 0.6f, -r * 0.9f),
+    )
+    branches.forEach { (from, to) ->
+        drawLine(CoralPink, from, to, strokeWidth = r * 0.28f, cap = StrokeCap.Round)
+    }
+    branches.forEach { (_, tip) -> drawCircle(Color(0xFFFFB3A3), r * 0.1f, tip) }
+    drawOval(CoralPink.copy(alpha = 0.9f), topLeft = base - Offset(r * 0.35f, r * 0.12f), size = Size(r * 0.7f, r * 0.24f))
+}
+
+private val StarfishOrange = Color(0xFFFF8A3D)
+
+/** A bright five-armed starfish resting on two arms, with a dotted back. */
+private fun DrawScope.drawLooseStarfish(c: Offset, r: Float) {
+    // Shift down so the two lower arm tips (at cos 36° of the radius) reach the base line.
+    val center = c + Offset(0f, r * 0.15f)
+    val arm = r * 1.05f
+    val path = Path().apply {
+        for (i in 0 until 10) {
+            val a = -PI.toFloat() / 2f + i * PI.toFloat() / 5f
+            val reach = if (i % 2 == 0) arm else arm * 0.42f
+            val point = Offset(center.x + cos(a) * reach, center.y + sin(a) * reach)
+            if (i == 0) moveTo(point.x, point.y) else lineTo(point.x, point.y)
+        }
+        close()
+    }
+    drawPath(path, StarfishOrange)
+    drawPath(path, Color(0xFFB4501E), style = Stroke(r * 0.06f))
+    for (i in 0 until 5) {
+        val a = -PI.toFloat() / 2f + i * 2f * PI.toFloat() / 5f
+        drawCircle(Color(0xFFFFD2A8), r * 0.08f, center + Offset(cos(a) * arm * 0.5f, sin(a) * arm * 0.5f))
+    }
+    drawCircle(Color(0xFFFFD2A8), r * 0.1f, center)
+}
+
+/** A tiny satellite: gold body, two blue solar panels and a dish on a short mast. */
+private fun DrawScope.drawSatellite(c: Offset, r: Float) {
+    val panel = Color(0xFF3F6FD8)
+    val panelLine = Color(0xFFA9C4FF)
+    for (side in listOf(-1f, 1f)) {
+        // Strut, then a panel with cell lines.
+        drawLine(Color(0xFFC9CED8), c, c + Offset(side * r * 0.5f, 0f), strokeWidth = r * 0.08f)
+        val left = if (side < 0f) c.x - r * 1.05f else c.x + r * 0.45f
+        drawRect(panel, Offset(left, c.y - r * 0.22f), Size(r * 0.6f, r * 0.44f))
+        for (k in 1..2) {
+            val x = left + r * 0.2f * k
+            drawLine(panelLine, Offset(x, c.y - r * 0.22f), Offset(x, c.y + r * 0.22f), strokeWidth = r * 0.03f)
+        }
+    }
+    drawRoundRect(Color(0xFFE0B44A), c - Offset(r * 0.28f, r * 0.3f), Size(r * 0.56f, r * 0.6f), CornerRadius(r * 0.06f))
+    drawLine(Color(0xFF9A7A2C), c - Offset(r * 0.28f, 0f), c + Offset(r * 0.28f, 0f), strokeWidth = r * 0.04f)
+    val mastTop = c - Offset(0f, r * 0.62f)
+    drawLine(Color(0xFFC9CED8), c - Offset(0f, r * 0.3f), mastTop, strokeWidth = r * 0.06f)
+    drawArc(Color(0xFFEDEFF3), 200f, 140f, true, mastTop - Offset(r * 0.3f, r * 0.3f), Size(r * 0.6f, r * 0.6f))
+    drawCircle(Color(0xFFFF5A5A), r * 0.06f, mastTop - Offset(0f, r * 0.12f))
+}
+
+private val ValveBrass = Color(0xFFD9A441)
+private val ValveDark = Color(0xFF7A5420)
+
+/** A small brass valve: flange on its base, a stem and a red handwheel that turns as it is unscrewed. */
+private fun DrawScope.drawValve(c: Offset, r: Float, wheel: Float) {
+    val base = c + Offset(0f, r)
+    drawRoundRect(ValveBrass, base - Offset(r * 0.5f, r * 0.28f), Size(r, r * 0.28f), CornerRadius(r * 0.06f))
+    drawRoundRect(ValveDark, base - Offset(r * 0.5f, r * 0.28f), Size(r, r * 0.28f), CornerRadius(r * 0.06f), style = Stroke(r * 0.05f))
+    val hub = c - Offset(0f, r * 0.3f)
+    drawLine(ValveBrass, base - Offset(0f, r * 0.28f), hub, strokeWidth = r * 0.26f)
+    // Handwheel seen face on: rim and four spokes turned by [wheel].
+    val rim = r * 0.6f
+    rotate(wheel * 180f / PI.toFloat(), pivot = hub) {
+        for (k in 0 until 4) {
+            val a = k * PI.toFloat() / 2f
+            drawLine(Color(0xFFB5281C), hub, hub + Offset(cos(a) * rim, sin(a) * rim), strokeWidth = r * 0.1f)
+        }
+        drawCircle(Color(0xFFD8402F), rim, hub, style = Stroke(r * 0.16f))
+        // A notch on the rim makes the turning visible.
+        drawCircle(Color(0xFFFFB0A0), r * 0.07f, hub + Offset(rim, 0f))
+    }
+    drawCircle(ValveBrass, r * 0.14f, hub)
 }
 
 private fun DrawScope.drawWormhole(hole: Wormhole, scale: Float, time: Float) {

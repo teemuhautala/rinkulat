@@ -2,7 +2,7 @@
 
 - Add a text-free, whirlpool-like spinning water object that can spin rings; decide whether it should be an ambient effect across levels or a dedicated level mechanic.
 - Play-test and tune the physics constants in `ChamberWorld` companion (jet strength/width, drag, catch tolerance, tumbling) on a real device.
-- Sound effects (pump squish, ring click on peg, win jingle).
+- Check pump and drain volume on phone speakers, including simultaneous pumps. Consider a ring click on peg and a win jingle.
 - Tier mode: playtest whether later levels (20+ rings) are too crowded in the chamber.
 - Challenge continuation remembers the level across process death; accumulated run score and in-level physics are not restored.
 - Rings currently can't be knocked off by other rings, only by the jet.

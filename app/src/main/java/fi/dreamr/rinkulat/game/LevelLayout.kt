@@ -40,6 +40,15 @@ data class Wormhole(val x: Float, val y: Float, val radius: Float)
 /** A local rotating liquid current. Clockwise follows the split streams on level 10. */
 data class Vortex(val x: Float, val y: Float, val radius: Float, val clockwise: Boolean = true)
 
+/** Small loose-able decorations, one per chapter theme. */
+enum class PropKind { Coral, Starfish, Satellite, Valve }
+
+/**
+ * Where a level's decorative prop starts: resting on bottom nozzle [jet] until that jet's pressure frees it,
+ * or, with no jet, already drifting loose at ([x], [y]).
+ */
+data class PropSpot(val kind: PropKind, val jet: Int? = null, val x: Float = WIDTH / 2f, val y: Float = HEIGHT / 2f)
+
 enum class PegMotion { Still, Rotate, Slide, Combined, Spin }
 
 enum class Current { None, Right, Left, Shear }
@@ -66,8 +75,8 @@ data class LevelLayout(
     val pegMotion: PegMotion = PegMotion.Still,
     /** Pegs rise and fall in opposite phases while rotating. */
     val verticalPegMotion: Boolean = false,
-    /** Index into [jets] of the bottom nozzle a loose-able coral piece sits on, or null for none. */
-    val coralJet: Int? = null,
+    /** The level's decorative prop (coral, starfish, satellite or valve), or null for none. */
+    val prop: PropSpot? = null,
 ) {
     companion object {
         const val SLOTS_PER_STRIP = 5
@@ -139,38 +148,60 @@ data class LevelLayout(
          */
         val LEVELS: List<LevelLayout> = listOf(
             // Chapter 1: building up the jets.
-            // Coral sits on a bottom nozzle: 0 = center, 1 = left quarter, 2 = right quarter.
-            LevelLayout(number = 1, title = "Classic", jets = listOf(bottomJet), coralJet = 0),
-            LevelLayout(number = 2, title = "Three jets", jets = threeBottomJets, coralJet = 1),
-            LevelLayout(number = 3, title = "A jet from above", jets = withTopCenterJet, coralJet = 2),
-            LevelLayout(number = 4, title = "Corner jets", jets = withCornerJets, coralJet = 0),
-            LevelLayout(number = 5, title = "Full set", jets = allJets, coralJet = 1),
+            // Props on a bottom nozzle: 0 = center, 1 = left quarter, 2 = right quarter.
+            LevelLayout(number = 1, title = "Classic", jets = listOf(bottomJet), prop = PropSpot(PropKind.Coral, 0)),
+            LevelLayout(number = 2, title = "Three jets", jets = threeBottomJets, prop = PropSpot(PropKind.Coral, 1)),
+            LevelLayout(number = 3, title = "A jet from above", jets = withTopCenterJet, prop = PropSpot(PropKind.Coral, 2)),
+            LevelLayout(number = 4, title = "Corner jets", jets = withCornerJets, prop = PropSpot(PropKind.Coral, 0)),
+            LevelLayout(number = 5, title = "Full set", jets = allJets, prop = PropSpot(PropKind.Coral, 1)),
             // Chapter 2: obstacles and currents.
-            LevelLayout(number = 6, title = "Watch the obstacle", jets = allJets, obstacles = oneObstacle(false)),
+            LevelLayout(
+                number = 6,
+                title = "Watch the obstacle",
+                jets = allJets,
+                obstacles = oneObstacle(false),
+                prop = PropSpot(PropKind.Starfish, 2),
+            ),
             LevelLayout(
                 number = 8,
                 title = "Current to the right",
                 jets = allJets,
                 obstacles = oneObstacle(false),
                 current = Current.Right,
+                prop = PropSpot(PropKind.Starfish, 1),
             ),
-            LevelLayout(number = 7, title = "Three obstacles", jets = allJets, obstacles = threeObstacles(false)),
+            LevelLayout(
+                number = 7,
+                title = "Three obstacles",
+                jets = allJets,
+                obstacles = threeObstacles(false),
+                prop = PropSpot(PropKind.Starfish, 1),
+            ),
             LevelLayout(
                 number = 9,
                 title = "Obstacles in the current",
                 jets = allJets,
                 obstacles = threeObstacles(false),
                 current = Current.Right,
+                prop = PropSpot(PropKind.Starfish, 0),
             ),
             LevelLayout(
                 number = 10,
                 title = "Split vortex",
                 jets = allJets,
                 current = Current.Shear,
-                vortex = Vortex(WIDTH / 2f, HEIGHT * 0.35f, 0.22f),
+                vortex = Vortex(WIDTH / 2f, HEIGHT * 0.28f, 0.24f),
+                prop = PropSpot(PropKind.Starfish, 2),
             ),
             // Chapter 3: weightless throughout; attracting obstacles from 12, upside down from 13.
-            LevelLayout(number = 11, title = "Weightless", jets = allJets, weightless = true),
+            // Satellites start drifting, placed clear of each level's obstacles and wormholes.
+            LevelLayout(
+                number = 11,
+                title = "Weightless",
+                jets = allJets,
+                weightless = true,
+                prop = PropSpot(PropKind.Satellite, x = WIDTH * 0.5f, y = HEIGHT * 0.5f),
+            ),
             LevelLayout(
                 number = 12,
                 title = "Pulling planet",
@@ -178,6 +209,7 @@ data class LevelLayout(
                 obstacles = oneObstacle(false),
                 attractingObstacles = true,
                 weightless = true,
+                prop = PropSpot(PropKind.Satellite, x = WIDTH * 0.15f, y = HEIGHT * 0.73f),
             ),
             LevelLayout(
                 number = 13,
@@ -187,6 +219,7 @@ data class LevelLayout(
                 upsideDown = true,
                 attractingObstacles = true,
                 weightless = true,
+                prop = PropSpot(PropKind.Satellite, x = WIDTH * 0.5f, y = HEIGHT * 0.3f),
             ),
             LevelLayout(
                 number = 14,
@@ -196,6 +229,7 @@ data class LevelLayout(
                 upsideDown = true,
                 attractingObstacles = true,
                 weightless = true,
+                prop = PropSpot(PropKind.Satellite, x = WIDTH * 0.5f, y = HEIGHT * 0.4f),
             ),
             LevelLayout(
                 number = 15,
@@ -206,13 +240,46 @@ data class LevelLayout(
                 upsideDown = true,
                 attractingObstacles = true,
                 weightless = true,
+                prop = PropSpot(PropKind.Satellite, x = WIDTH * 0.2f, y = HEIGHT * 0.5f),
             ),
             // Chapter 4: all jets available with mechanical peg movement.
-            LevelLayout(number = 16, title = "Mechanicals: sliding rails", jets = allJets, pegMotion = PegMotion.Slide),
-            LevelLayout(number = 17, title = "Mechanicals: rocking brass", jets = allJets, pegMotion = PegMotion.Rotate),
-            LevelLayout(number = 18, title = "Mechanicals: clockwork", jets = allJets, pegMotion = PegMotion.Combined),
-            LevelLayout(number = 19, title = "Mechanicals: turning cogs", jets = allJets, pegMotion = PegMotion.Rotate, verticalPegMotion = true),
-            LevelLayout(number = 20, title = "Mechanicals: full revolution", jets = allJets, pegMotion = PegMotion.Spin, verticalPegMotion = true),
+            LevelLayout(
+                number = 16,
+                title = "Mechanicals: sliding rails",
+                jets = allJets,
+                pegMotion = PegMotion.Slide,
+                prop = PropSpot(PropKind.Valve, 0),
+            ),
+            LevelLayout(
+                number = 17,
+                title = "Mechanicals: rocking brass",
+                jets = allJets,
+                pegMotion = PegMotion.Rotate,
+                prop = PropSpot(PropKind.Valve, 1),
+            ),
+            LevelLayout(
+                number = 18,
+                title = "Mechanicals: clockwork",
+                jets = allJets,
+                pegMotion = PegMotion.Combined,
+                prop = PropSpot(PropKind.Valve, 2),
+            ),
+            LevelLayout(
+                number = 19,
+                title = "Mechanicals: turning cogs",
+                jets = allJets,
+                pegMotion = PegMotion.Rotate,
+                verticalPegMotion = true,
+                prop = PropSpot(PropKind.Valve, 0),
+            ),
+            LevelLayout(
+                number = 20,
+                title = "Mechanicals: full revolution",
+                jets = allJets,
+                pegMotion = PegMotion.Spin,
+                verticalPegMotion = true,
+                prop = PropSpot(PropKind.Valve, 1),
+            ),
         ).sortedBy { it.number }
 
         /** The single-jet toy; the world's default layout. */

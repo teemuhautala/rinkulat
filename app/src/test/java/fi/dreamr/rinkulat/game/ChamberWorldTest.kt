@@ -414,6 +414,28 @@ class ChamberWorldTest {
     }
 
     @Test
+    fun levelTenVortexFadesQuicklyTowardThePegs() {
+        val layout = Tiers.layoutFor(10)
+        val vortex = requireNotNull(layout.vortex)
+        val world = ChamberWorld(0, Random(1)).apply { reset(0, layout) }
+        val baseline = ChamberWorld(0, Random(1)).apply { reset(0, layout.copy(vortex = null)) }
+
+        fun leftwardSwirl(radiiBelowCenter: Float): Float {
+            val y = vortex.y + radiiBelowCenter * vortex.radius
+            val flow = FloatArray(2)
+            val background = FloatArray(2)
+            world.flowAt(vortex.x, y, flow)
+            baseline.flowAt(vortex.x, y, background)
+            return background[0] - flow[0]
+        }
+
+        val inner = leftwardSwirl(0.5f)
+        assertTrue(inner > 0.2f)
+        assertTrue(leftwardSwirl(1f) in 0f..inner * 0.5f)
+        assertTrue(leftwardSwirl(1.5f) in 0f..inner * 0.1f)
+    }
+
+    @Test
     fun shearCurrentFlowsOppositeWaysTopAndBottom() {
         val world = ChamberWorld(ringCount = 1, random = Random(25))
         world.reset(1, Tiers.layoutFor(10))
@@ -623,66 +645,121 @@ class ChamberWorldTest {
     }
 
     @Test
-    fun coralSitsOnABottomNozzleOnlyInLevelsOneToFive() {
+    fun eachChapterHasItsOwnPropOnANozzleOrAdrift() {
         for (level in 1..Tiers.MAX_LEVEL) {
             val layout = Tiers.layoutFor(level)
             val world = ChamberWorld(0, Random(1)).apply { reset(0, layout) }
-            val coral = world.coral
-            if (level <= 5) {
-                assertTrue("level $level has coral", coral != null)
-                val nozzle = layout.jets[coral!!.jet]
-                assertEquals(ChamberWorld.HEIGHT, nozzle.y, 0f)
-                assertEquals(nozzle.x, coral.x, 0f)
-                assertFalse(coral.loose)
+            val prop = world.prop
+            val expected = when (level) {
+                in 1..5 -> PropKind.Coral
+                in 6..10 -> PropKind.Starfish
+                in 11..15 -> PropKind.Satellite
+                in 16..20 -> PropKind.Valve
+                else -> null
+            }
+            assertEquals("level $level prop", expected, prop?.kind)
+            if (prop == null) continue
+            if (prop.kind == PropKind.Satellite) {
+                assertTrue("satellite starts loose on level $level", prop.loose)
             } else {
-                assertEquals("level $level has no coral", null, coral)
+                val nozzle = layout.jets[prop.jet!!]
+                assertEquals(ChamberWorld.HEIGHT, nozzle.y, 0f)
+                assertEquals(nozzle.x, prop.x, 0f)
+                assertFalse(prop.loose)
             }
         }
     }
 
     @Test
+    fun starfishClingsThroughAShortTapThenDriftsLooseAndSettles() {
+        val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(6)) }
+        val starfish = world.prop!!
+        val jet = 1 shl starfish.jet!!
+        repeat((0.2f / step).toInt()) { world.step(step, 0f, 1f, jet) }
+        assertFalse("a short tap should not free the starfish", starfish.loose)
+        repeat((0.8f / step).toInt()) { world.step(step, 0f, 1f, jet) }
+        assertTrue(starfish.loose)
+        repeat((25f / step).toInt()) { world.step(step, 0f, 1f, 0) }
+        assertEquals(ChamberWorld.HEIGHT - ChamberWorld.PROP_RADIUS, starfish.y, 0.002f)
+        // Any of its five arms will do as a base.
+        assertTrue("not resting on two arms: ${starfish.angle}", kotlin.math.cos(5 * starfish.angle) > 0.95f)
+    }
+
+    @Test
+    fun satelliteDriftsWithTheJetsInWeightlessLevels() {
+        val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(11)) }
+        val satellite = world.prop!!
+        // Put it in the center bottom jet's plume.
+        satellite.x = ChamberWorld.WIDTH / 2f
+        satellite.y = 1.2f
+        repeat((0.5f / step).toInt()) { world.step(step, 0f, 1f, 1) }
+        assertTrue("jet should push it up: ${satellite.y}", satellite.y < 1.1f)
+    }
+
+    @Test
+    fun valveUnscrewsOverSeveralPressesBeforeComingFree() {
+        val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(16)) }
+        val valve = world.prop!!
+        val startY = valve.y
+        val jet = 1 shl valve.jet!!
+        repeat((0.7f / step).toInt()) { world.step(step, 0f, 1f, jet) }
+        assertFalse("one short press should only loosen it", valve.loose)
+        assertTrue("partly unscrewed: ${valve.looseness}", valve.looseness in 0.1f..0.9f)
+        assertTrue("handwheel turned", valve.wheel > 0f)
+        assertEquals(startY, valve.y, 0f)
+        val partial = valve.looseness
+        repeat((1f / step).toInt()) { world.step(step, 0f, 1f, 0) }
+        assertEquals("releasing keeps the progress", partial, valve.looseness, 0f)
+        repeat((1.2f / step).toInt()) { world.step(step, 0f, 1f, jet) }
+        assertTrue(valve.loose)
+        world.reset()
+        assertFalse(world.prop!!.loose)
+        assertEquals(0f, world.prop!!.looseness, 0f)
+    }
+
+    @Test
     fun coralBreaksLooseOnlyFromItsOwnJetThenSettlesBackOnTheFloor() {
         val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(2)) }
-        val coral = world.coral!!
+        val coral = world.prop!!
         val startX = coral.x
         val startY = coral.y
-        val otherJet = 1 shl ((coral.jet + 1) % world.layout.jets.size)
+        val otherJet = 1 shl ((coral.jet!! + 1) % world.layout.jets.size)
         repeat((1f / step).toInt()) { world.step(step, 0f, 1f, otherJet) }
         assertFalse(coral.loose)
         assertEquals(startX, coral.x, 0f)
         assertEquals(startY, coral.y, 0f)
 
-        repeat((0.1f / step).toInt()) { world.step(step, 0f, 1f, 1 shl coral.jet) }
+        repeat((0.1f / step).toInt()) { world.step(step, 0f, 1f, 1 shl coral.jet!!) }
         assertFalse("a short tap should not detach coral", coral.loose)
         assertEquals(startY, coral.y, 0f)
         repeat((0.5f / step).toInt()) { world.step(step, 0f, 1f, 0) }
         assertFalse("decaying pressure should not detach coral", coral.loose)
 
-        repeat((0.8f / step).toInt()) { world.step(step, 0f, 1f, 1 shl coral.jet) }
+        repeat((0.8f / step).toInt()) { world.step(step, 0f, 1f, 1 shl coral.jet!!) }
         assertTrue(coral.loose)
         assertTrue("lifted to ${coral.y}", coral.y < startY - 0.2f)
 
         repeat((25f / step).toInt()) { world.step(step, 0f, 1f, 0) }
-        assertEquals(ChamberWorld.HEIGHT - ChamberWorld.CORAL_RADIUS, coral.y, 0.002f)
+        assertEquals(ChamberWorld.HEIGHT - ChamberWorld.PROP_RADIUS, coral.y, 0.002f)
         assertTrue("still sliding at ${coral.vx}", kotlin.math.abs(coral.vx) < 0.01f)
         assertTrue("not upright: ${coral.angle}", kotlin.math.cos(coral.angle) > 0.95f)
 
         world.reset()
-        assertFalse(world.coral!!.loose)
-        assertEquals(startX, world.coral!!.x, 0f)
+        assertFalse(world.prop!!.loose)
+        assertEquals(startX, world.prop!!.x, 0f)
     }
 
     @Test
     fun looseCoralSinksFasterThanARingAndRespondsLessToTheSameStream() {
         val falling = ChamberWorld(1, Random(1))
-        val coral = falling.coral!!.apply { loose = true; x = 0.15f; y = 0.2f }
+        val coral = falling.prop!!.apply { loose = true; x = 0.15f; y = 0.2f }
         val ring = falling.rings.single().apply { x = coral.x; y = coral.y; vx = 0f; vy = 0f }
         repeat((0.5f / step).toInt()) { falling.step(step, 0f, 1f, false) }
         assertTrue("coral should sink faster", coral.vy > ring.vy)
         assertTrue("coral should fall farther", coral.y > ring.y)
 
         val pumping = ChamberWorld(1, Random(1))
-        val liftedCoral = pumping.coral!!.apply { loose = true; x = 0.5f; y = 1.3f }
+        val liftedCoral = pumping.prop!!.apply { loose = true; x = 0.5f; y = 1.3f }
         val liftedRing = pumping.rings.single().apply {
             x = liftedCoral.x; y = liftedCoral.y; vx = 0f; vy = 0f
             phi = (PI / 2).toFloat(); roll = 0f
@@ -700,9 +777,9 @@ class ChamberWorldTest {
                 for (contact in 0..5) {
                     val world = ChamberWorld(0, Random(1)).apply { reset(0, Tiers.layoutFor(level)) }
                     val peg = world.pegs.first()
-                    val coral = world.coral!!.apply { loose = true }
-                    val shaftClearance = ChamberWorld.PEG_RADIUS + ChamberWorld.CORAL_RADIUS
-                    val mountClearance = ChamberWorld.MOUNT_HALF_WIDTH + ChamberWorld.CORAL_RADIUS
+                    val coral = world.prop!!.apply { loose = true }
+                    val shaftClearance = ChamberWorld.PEG_RADIUS + ChamberWorld.PROP_RADIUS
+                    val mountClearance = ChamberWorld.MOUNT_HALF_WIDTH + ChamberWorld.PROP_RADIUS
                     val diagonal = kotlin.math.sqrt(0.5f)
                     val nx = when (contact) { 0, 3 -> -1f; 1 -> 1f; 5 -> diagonal; else -> 0f }
                     val ny = when (contact) { 2 -> -1f; 4 -> 1f; 5 -> diagonal; else -> 0f }
@@ -721,10 +798,10 @@ class ChamberWorldTest {
                         }
                         4 -> {
                             coral.x = peg.x
-                            coral.y = peg.mountBottom + ChamberWorld.CORAL_RADIUS + 0.001f
+                            coral.y = peg.mountBottom + ChamberWorld.PROP_RADIUS + 0.001f
                         }
                         5 -> {
-                            val clearance = ChamberWorld.MOUNT_CORNER + ChamberWorld.CORAL_RADIUS + 0.001f
+                            val clearance = ChamberWorld.MOUNT_CORNER + ChamberWorld.PROP_RADIUS + 0.001f
                             coral.x = peg.x + ChamberWorld.MOUNT_HALF_WIDTH - ChamberWorld.MOUNT_CORNER + nx * clearance
                             coral.y = peg.mountBottom - ChamberWorld.MOUNT_CORNER + ny * clearance
                         }
@@ -748,13 +825,13 @@ class ChamberWorldTest {
     fun coralOverlappingTheSupportIsPushedOutside() {
         val world = ChamberWorld(0, Random(1))
         val peg = world.pegs.first()
-        val coral = world.coral!!.apply {
+        val coral = world.prop!!.apply {
             loose = true
             x = peg.x
             y = (peg.mountTop + peg.mountBottom) / 2f
         }
         world.step(step, 0f, 0f, false)
-        assertTrue(kotlin.math.abs(coral.x - peg.x) >= ChamberWorld.MOUNT_HALF_WIDTH + ChamberWorld.CORAL_RADIUS - 0.00001f)
+        assertTrue(kotlin.math.abs(coral.x - peg.x) >= ChamberWorld.MOUNT_HALF_WIDTH + ChamberWorld.PROP_RADIUS - 0.00001f)
         assertTrue(coral.x.isFinite() && coral.y.isFinite())
     }
 
