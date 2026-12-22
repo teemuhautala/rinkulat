@@ -1,6 +1,8 @@
 package fi.dreamr.rinkulat.game
 
 import fi.dreamr.rinkulat.game.ChamberWorld.Companion.HEIGHT
+import fi.dreamr.rinkulat.game.ChamberWorld.Companion.PEG_BASE_Y
+import fi.dreamr.rinkulat.game.ChamberWorld.Companion.PEG_TIP_Y
 import fi.dreamr.rinkulat.game.ChamberWorld.Companion.WIDTH
 import kotlin.math.sqrt
 
@@ -206,7 +208,7 @@ data class LevelLayout(
                 number = 12,
                 title = "Pulling planet",
                 jets = allJets,
-                obstacles = oneObstacle(false),
+                obstacles = obstacles(false, WIDTH / 2f to (PEG_TIP_Y + PEG_BASE_Y) / 2f),
                 attractingObstacles = true,
                 weightless = true,
                 prop = PropSpot(PropKind.Satellite, x = WIDTH * 0.15f, y = HEIGHT * 0.73f),

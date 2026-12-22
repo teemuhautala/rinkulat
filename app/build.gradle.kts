@@ -12,12 +12,18 @@ android {
         applicationId = "fi.dreamr.rinkulat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 1000000
+        versionName = "1.0.0"
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["adMobAppId"] = "ca-app-pub-3940256099942544~3347511713"
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-3940256099942544/9214589741\"")
+        }
         release {
+            manifestPlaceholders["adMobAppId"] = "ca-app-pub-9645459907176210~8713482853"
+            buildConfigField("String", "ADMOB_BANNER_ID", "\"ca-app-pub-9645459907176210/9062489720\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -34,6 +40,7 @@ android {
         jvmTarget = "11"
     }
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 }

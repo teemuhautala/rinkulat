@@ -1,5 +1,32 @@
 # Last session
 
+**Date:** 22.12.2026
+
+**What changed:**
+Configured release AdMob app and banner IDs in Gradle. Debug keeps Google sample IDs. Updated the release checklist.
+
+**Verification performed:**
+- Tests, debug APK, release bundle and release lint passed. Both merged manifests, generated BuildConfig fields and packaged banner IDs matched their build type.
+- `~/bin/build_apk.sh` regenerated the debug APK.
+
+**Known issues / follow-ups:**
+- Consent and audience configuration remain open. No live ad requests were tested.
+
+Previous session:
+
+**Date:** 22.12.2026
+
+**What changed:**
+Added a [1.0 release plan](RELEASE_PLAN.md) and linked it from README and TODO. It covers the production review findings, implementation order, test evidence and release decision. No app or build configuration changed.
+
+**Verification performed:**
+- Checked local documentation links and the task list. The Android verification results in the plan are from the preceding readiness review.
+
+**Known issues / follow-ups:**
+- Record audience, advertising, signing ownership and save behavior decisions in section 1. Pause and usability work can proceed independently.
+
+Previous session:
+
 **Date:** 21.12.2026
 
 **What changed:**

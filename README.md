@@ -14,8 +14,8 @@ Package: `fi.dreamr.rinkulat` · single-module Compose app (`:app`), portrait on
 - `game/ScoreRepository.kt` — SharedPreferences `rinkulat_scores`: top-10 lists with player names (challenge points; free-play times per level), last player name, highest level reached (unlocks) best free-play time per level and the remembered Challenge level.
 - `ui/theme/Theme.kt` — `ToyTheme` per `ThemeId` (liquid, button, particle colors, scenery), provided through `LocalToyTheme`.
 - `ui/GameOverlays.kt` — start buttons, shared Challenge/Free-play level grid, Settings/reset confirmation, toy-styled level/result cards and scores list.
-- `ui/AdBanner.kt` — AdMob banner shown at the top of the start screen and free-play level grid (sample IDs for now).
-- `ui/GameSounds.kt` — Android SoundPool plays a looping water stream per held pump and a three-second drain when a level is won. The two synthesized clips live in `res/raw`. Pausing the activity stops all sounds.
+- `ui/AdBanner.kt` — AdMob banner on the start screen and level grid. `app/build.gradle.kts` supplies the app ID through a manifest placeholder and the banner ID through `BuildConfig.ADMOB_BANNER_ID`. Debug uses Google sample IDs and release uses production IDs.
+- `ui/GameSounds.kt` — Android SoundPool loops bubbles for each held pump and plays a three-second drain when a level is won. The two synthesized clips live in `res/raw`. Pausing the activity stops all sounds.
 - `ui/RinkulatScreen.kt` — frame loop (`withFrameNanos`), HUD, toy case, chamber Canvas rendering, push button, win overlay. The themed scenery behind the rings shifts slightly with tilt changes (`SceneryParallax`, up to 0.025 world units, recentering over about 2 s) for a depth effect; water and foreground stay fixed.
 
 On wide screens the HUD and toy case fill the width. The chamber keeps its 2:3 ratio, so height limits it; the button strips match its width and grow with screen height.
@@ -36,6 +36,8 @@ On wide screens the HUD and toy case fill the width. The chamber keeps its 2:3 r
 - Win animation: scores and progress are saved at the win, then the water drains over `DRAIN_SECONDS` (3 s) before the result card. Running out of time skips it. Rings stay locked on their pegs, and moving pegs keep moving and carry them, until the water is restored on returning to the menu or level grid. The drain runs toward the level's "down", so upside-down levels drain toward the top. A fish already in the level swims out through its nearer side wall, staying underwater; one never appears just for the ending.
 
 ## Build
+
+See the [1.0 release plan](RELEASE_PLAN.md) for implementation tasks, release verification and Play testing.
 
 `env -u ANDROID_SDK_ROOT ./gradlew test assembleDebug`, then `~/bin/build_apk.sh` (output in `build_output/`).
 
@@ -77,7 +79,7 @@ Buttons accumulate through levels 1–15. Mechanicals (16–20) has the full set
 | 9 | full set | three obstacles + current right |
 | 10 | full set | split current (top right, bottom left) + clockwise vortex near the top |
 | 11 | full set | weightless: rings float, moved by the jets, currents and a faint pull from tilting |
-| 12 | full set | weightless + attracting obstacle (normal orientation) |
+| 12 | full set | weightless + attracting planet midway between the pegs (normal orientation) |
 | 13 | full set | weightless + upside down (pegs hang from above) + attracting obstacle |
 | 14 | full set | weightless + upside down + two attracting obstacles (high on the sides) |
 | 15 | full set | weightless + upside down + two attracting side obstacles + wormhole pair (center, mirrored across the pegs) |
